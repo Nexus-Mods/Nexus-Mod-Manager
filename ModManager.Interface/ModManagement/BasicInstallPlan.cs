@@ -499,20 +499,21 @@ namespace Nexus.Client.ModManagement
 			// by Collections' read-only deterministic planner. A mapped destination must
 			// never be inferred independently by either caller.
 			var mappingProvider = gameMode as IReviewedBasicInstallMappingProvider;
-			if (mappingProvider != null && (!packageFiles || files.Count > 0))
+			try
 			{
-				if (mod.HasInstallScript)
-					return BasicInstallPlanResult.Unsupported(BasicInstallPlanUnsupportedReasonKind.ReviewedGameLayoutRejected,
-						"Scripted packages require reviewed selected-operation replay, not basic archive expansion.");
-				try
+				files = ApplyBasicInstallDestinations(gameMode, mod, installContext, files);
+				if (mappingProvider != null && (!packageFiles || files.Count > 0))
 				{
+					if (mod.HasInstallScript)
+						return BasicInstallPlanResult.Unsupported(BasicInstallPlanUnsupportedReasonKind.ReviewedGameLayoutRejected,
+							"Scripted packages require reviewed selected-operation replay, not basic archive expansion.");
 					files = mappingProvider.MapBasicInstallFiles(mod, installContext, files).ToList();
 				}
-				catch (Exception error) when (error is InvalidDataException || error is Nexus.Client.Games.Witcher3.Witcher3InstallException)
-				{
-					return BasicInstallPlanResult.Unsupported(BasicInstallPlanUnsupportedReasonKind.ReviewedGameLayoutRejected,
-						 error.Message);
-				}
+			}
+			catch (Exception error) when (error is InvalidDataException || error is Nexus.Client.Games.Witcher3.Witcher3InstallException)
+			{
+				return BasicInstallPlanResult.Unsupported(BasicInstallPlanUnsupportedReasonKind.ReviewedGameLayoutRejected,
+					error.Message);
 			}
 
 			var plannedFiles = new List<BasicInstallPlanFile>();
@@ -586,6 +587,15 @@ namespace Nexus.Client.ModManagement
 			}
 
 			return BasicInstallPlanResult.Supported(new BasicInstallPlan(installContext, plannedFiles, generatedFiles, specialGameValues));
+		}
+
+		/// <summary>Applies game-specific destinations to ordinary non-scripted archive installs.</summary>
+		internal static List<KeyValuePair<string, string>> ApplyBasicInstallDestinations(IGameMode gameMode, IMod mod,
+			ModInstallContext context, List<KeyValuePair<string, string>> files)
+		{
+			var provider = gameMode as IBasicInstallFileMappingProvider;
+			return provider == null || context.InstallRoot != ModInstallRoot.Data || mod.HasInstallScript
+				? files : provider.MapBasicInstallDestinations(files);
 		}
 
 		/// <summary>Uses configured package evidence for ordinary root installs while preserving legacy wrapper recognition for other archives.</summary>

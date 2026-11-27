@@ -215,7 +215,7 @@ namespace Nexus.Client.ModManagement
 					lstFiles = StripGameRootWrapperFolder(lstFiles);
 
 				lstFiles = lstFiles.Where(x => !ModInstallFileFilter.IsIgnored(x.Key) && !ModInstallFileFilter.IsIgnored(x.Value)).ToList();
-				lstFiles = ApplyReviewedBasicInstallMapping(lstFiles);
+				lstFiles = ApplyBasicInstallMapping(lstFiles);
 			}
 			List<KeyValuePair<string, string>> lstFilesToLink = new List<KeyValuePair<string, string>>(lstFiles.Count);
 			OverallProgressMaximum = lstFiles.Count * 2;
@@ -374,7 +374,7 @@ namespace Nexus.Client.ModManagement
 					files = StripGameRootWrapperFolder(files);
 
 				files = files.Where(x => !ModInstallFileFilter.IsIgnored(x.Key) && !ModInstallFileFilter.IsIgnored(x.Value)).ToList();
-				files = ApplyReviewedBasicInstallMapping(files);
+				files = ApplyBasicInstallMapping(files);
 			}
 			OverallProgressMaximum = files.Count;
 			if (GameMode.RequiresModFileMerge)
@@ -432,10 +432,11 @@ namespace Nexus.Client.ModManagement
 			return BasicInstallPlanBuilder.NormalizeGameRootFileMappings(Mod, GameMode, files);
 		}
 
-		/// <summary>Runs one full-archive layout review before any native file operation.</summary>
-		private List<KeyValuePair<string, string>> ApplyReviewedBasicInstallMapping(
+		/// <summary>Applies game-specific archive destinations and layout review before any native file operation.</summary>
+		private List<KeyValuePair<string, string>> ApplyBasicInstallMapping(
 			List<KeyValuePair<string, string>> files)
 		{
+			files = BasicInstallPlanBuilder.ApplyBasicInstallDestinations(GameMode, Mod, InstallContext, files);
 			var provider = GameMode as IReviewedBasicInstallMappingProvider;
 			return provider == null ? files : provider.MapBasicInstallFiles(Mod, InstallContext, files).ToList();
 		}

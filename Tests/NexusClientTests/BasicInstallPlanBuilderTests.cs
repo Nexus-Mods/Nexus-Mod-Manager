@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using Nexus.Client;
 using Nexus.Client.Games;
+using Nexus.Client.Games.DataDriven;
 using Nexus.Client.ModManagement;
 using Nexus.Client.ModManagement.Operations;
 using Nexus.Client.ModManagement.Scripting;
 using Nexus.Client.ModManagement.Scripting.Operations;
 using Nexus.Client.Mods;
+using Nexus.Client.Settings;
 using NUnit.Framework;
 
 namespace NexusClientTests
@@ -54,6 +57,44 @@ namespace NexusClientTests
 			Assert.That(file.VirtualStoragePath, Is.EqualTo(@"meshes\body.nif"));
 			Assert.That(file.DeploymentTarget.Root, Is.EqualTo(ModDeploymentRoot.Data));
 			Assert.That(file.DeploymentTarget.RelativePath, Is.EqualTo(@"Target\meshes\body.nif"));
+		}
+
+		/// <summary>Routes the reported ZIP's archive and sidecar together while retaining existing deployment paths.</summary>
+		[TestCase(ModInstallMethod.Virtual)]
+		[TestCase(ModInstallMethod.Direct)]
+		public void Build_Cyberpunk_WrappedArchiveAndSidecarMapToModFolder(ModInstallMethod method)
+		{
+			const string filename = "MELUMINARY - CCXL - ADA CROPPED BOB";
+			const string source = @"CCXL - ADA CROPPED BOB\" + filename;
+			const string redmod = @"mods\Existing\archives\Other.archive";
+			const string existing = @"archive\pc\mod\Nested\Existing.xl";
+			IGameMode gameMode = CreateCyberpunkGameMode();
+			IMod mod = CreateMod("CCXL.zip", source + ".archive", source + ".xl", redmod, existing);
+			var context = new ModInstallContext(method, ModInstallRoot.Data);
+
+			BasicInstallPlanResult result = new BasicInstallPlanBuilder().Build(mod, gameMode, context, false);
+
+			Assert.That(result.IsSupported, Is.True, result.Message);
+			Assert.That(result.Plan.Files.Select(file => file.SourcePath), Is.EqualTo(mod.GetFileList()));
+			Assert.That(result.Plan.Files.Select(file => file.DeploymentTarget.RelativePath), Is.EqualTo(new[]
+			{
+				@"archive\pc\mod\" + filename + ".archive", @"archive\pc\mod\" + filename + ".xl", redmod, existing
+			}));
+			Assert.That(ModDeploymentTargetResolver.Resolve(gameMode, mod, source + ".archive", ModInstallRoot.Data).RelativePath,
+				Is.EqualTo(@"archive\pc\mod\" + source + ".archive"));
+		}
+
+		/// <summary>Rejects an ambiguous inferred destination before either file can be staged.</summary>
+		[Test]
+		public void Build_Cyberpunk_RejectsCollisionWithExplicitDestination()
+		{
+			IMod mod = CreateMod("Variants.zip", @"Wrapper\Hair.archive", @"archive\pc\mod\HAIR.archive");
+			var context = new ModInstallContext(ModInstallMethod.Virtual, ModInstallRoot.Data);
+
+			BasicInstallPlanResult result = new BasicInstallPlanBuilder().Build(mod, CreateCyberpunkGameMode(), context, false);
+
+			Assert.That(result.IsSupported, Is.False);
+			Assert.That(result.Message, Does.Contain(@"archive\pc\mod\HAIR.archive"));
 		}
 
 		/// <summary>
@@ -424,6 +465,22 @@ namespace NexusClientTests
 					default:
 						return null;
 				}
+			});
+		}
+
+		/// <summary>Creates a Cyberpunk game mode without reading a local game installation.</summary>
+		private static DataDrivenGameMode CreateCyberpunkGameMode()
+		{
+			var paths = new PerGameModeSettings<string>();
+			ISettings settings = InterfaceStub<ISettings>.Create((method, args) =>
+				method.Name == "get_InstallationPaths" || method.Name == "get_ExecutablePaths" ? paths : null);
+			IEnvironmentInfo environment = InterfaceStub<IEnvironmentInfo>.Create((method, args) => method.Name == "get_Settings" ? settings : null);
+			return new DataDrivenGameMode(environment, null, new GameModeDefinition
+			{
+				ModeId = "Cyberpunk2077",
+				Name = "Cyberpunk 2077",
+				BehaviorProfile = "generic",
+				ModInstall = new GameModeModInstallDefinition { PathAdjustmentProfile = "cyberpunk2077" }
 			});
 		}
 

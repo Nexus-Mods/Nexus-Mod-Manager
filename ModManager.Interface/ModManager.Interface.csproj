@@ -162,6 +162,7 @@
     <Compile Include="ModManagement\BackupManager\IBackupInfo.cs" />
     <Compile Include="ModManagement\BasicInstallTask.cs" />
     <Compile Include="ModManagement\BasicInstallPlan.cs" />
+    <Compile Include="ModManagement\IBasicInstallFileMappingProvider.cs" />
     <Compile Include="ModManagement\GameRootPackageMatcher.cs" />
     <Compile Include="ModManagement\VirtualModDeploymentBatch.cs" />
     <Compile Include="ModManagement\CategoryManager\ICategoryManager.cs" />

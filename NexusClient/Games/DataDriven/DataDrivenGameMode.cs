@@ -8,6 +8,7 @@ using System.Security;
 using System.Security.Permissions;
 using System.Text.RegularExpressions;
 using ChinhDo.Transactions;
+using Nexus.Client.Games.ManagedContent;
 using Nexus.Client.Games.Tools;
 using Nexus.Client.ModManagement;
 using Nexus.Client.ModManagement.ManagedContent;
@@ -25,7 +26,7 @@ using Nexus.Client.Util.Collections;
 
 namespace Nexus.Client.Games.DataDriven
 {
-    public class DataDrivenGameMode : GameModeBase, IGameRootPackageRuleProvider, INexusGameDomainProvider, IStructuredXmlRecordProvider, IDeterministicSpecialFileGameValuePlanProvider, IDeterministicPackageFilePlanProvider, ILoadOrderCapabilityProvider, IDeterministicPackageGameValuePlanProvider
+    public class DataDrivenGameMode : GameModeBase, IGameRootPackageRuleProvider, INexusGameDomainProvider, IStructuredXmlRecordProvider, IDeterministicSpecialFileGameValuePlanProvider, IDeterministicPackageFilePlanProvider, ILoadOrderCapabilityProvider, IDeterministicPackageGameValuePlanProvider, IBasicInstallFileMappingProvider
     {
         [ThreadStatic]
         private static GameModeDefinition _pendingDefinition;
@@ -321,6 +322,14 @@ namespace Nexus.Client.Games.DataDriven
                 GameVersion,
                 GameModeEnvironmentInfo.InstallationPath));
             return FilterConfiguredPrimaryFile(_definition.ModInstall, adjusted, _definition.ModInstall?.PrimaryFileExtensions != null && HasSecondaryInstallPath && CheckSecondaryInstall(p_modMod, adjusted));
+        }
+
+        /// <summary>Maps new basic install destinations without reinterpreting saved deployment paths.</summary>
+        List<KeyValuePair<string, string>> IBasicInstallFileMappingProvider.MapBasicInstallDestinations(
+            List<KeyValuePair<string, string>> files)
+        {
+            return String.Equals(_definition.ModInstall?.PathAdjustmentProfile, "cyberpunk2077", StringComparison.OrdinalIgnoreCase)
+                ? CyberpunkPathAdjuster.MapBasicInstallDestinations(files, GameVersion) : files;
         }
 
         /// <summary>Rejects configured packaging artifacts before wrapper stripping or destination flattening loses their source directory.</summary>
@@ -1294,13 +1303,61 @@ namespace Nexus.Client.Games.DataDriven
 
     internal static class CyberpunkPathAdjuster
     {
+        private static readonly HashSet<string> GameDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "archive", "bin", "engine", "mods", "r6", "red4ext", "x64"
+        };
+
+        /// <summary>Places loose archives and ArchiveXL files in the version-specific mod directory.</summary>
+        public static List<KeyValuePair<string, string>> MapBasicInstallDestinations(List<KeyValuePair<string, string>> files, Version gameVersion)
+        {
+            var mapped = new List<KeyValuePair<string, string>>(files.Count);
+            var targets = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            string modDirectory = Path.Combine("archive", "pc", IsOldGameVersion(gameVersion) ? "patch" : "mod");
+            foreach (KeyValuePair<string, string> file in files)
+            {
+                bool hasExplicitDestination = !String.IsNullOrWhiteSpace(file.Value);
+                string mappedPath = hasExplicitDestination ? null : GetLooseArchiveDestination(file.Key, modDirectory);
+                bool inferred = mappedPath != null;
+                string target = Adjust(mappedPath ?? (hasExplicitDestination ? file.Value : file.Key), gameVersion);
+                if (!String.IsNullOrWhiteSpace(target))
+                {
+                    target = target.Replace('/', '\\');
+                    bool previousInferred;
+                    if (targets.TryGetValue(target, out previousInferred) && (inferred || previousInferred))
+                        throw new InvalidDataException("Multiple Cyberpunk files would install to '" + target + "'.");
+                    targets[target] = inferred;
+                }
+
+                mapped.Add(inferred ? new KeyValuePair<string, string>(file.Key, mappedPath) : file);
+            }
+            return mapped;
+        }
+
+        /// <summary>Recognizes archives and sidecars outside declared game directories.</summary>
+        private static string GetLooseArchiveDestination(string source, string modDirectory)
+        {
+            string[] parts;
+            if (!ManagedContentPath.TryParse(source, out parts) || (parts.Length > 1 && GameDirectories.Contains(parts[0])))
+                return null;
+
+            string name = parts[parts.Length - 1];
+            string extension = Path.GetExtension(name);
+            return String.Equals(extension, ".archive", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(extension, ".xl", StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(modDirectory, name) : null;
+        }
+
+        /// <summary>Determines whether the game uses the pre-1.2 patch directory.</summary>
+        private static bool IsOldGameVersion(Version gameVersion) => gameVersion != null && gameVersion < new Version(1, 2);
+
         public static string Adjust(string path, Version gameVersion)
         {
             if (string.IsNullOrWhiteSpace(path))
                 return path;
 
             string result = path;
-            bool oldGameVersion = gameVersion != null && gameVersion < new Version(1, 2);
+            bool oldGameVersion = IsOldGameVersion(gameVersion);
             if (result.StartsWith("bin", StringComparison.InvariantCultureIgnoreCase) || result.StartsWith("x64", StringComparison.InvariantCultureIgnoreCase))
             {
                 if (result.StartsWith("x64", StringComparison.InvariantCultureIgnoreCase))
