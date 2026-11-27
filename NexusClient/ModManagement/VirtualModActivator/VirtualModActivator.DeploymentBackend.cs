@@ -526,10 +526,12 @@ namespace Nexus.Client.ModManagement
 			enlistment.Touch(link, p_mdtTarget, true);
 
 			string deployedPath = GetDeploymentPathForTarget(p_mdtTarget);
-			if (link.Active)
+			if (link.Active || p_tfmFileManager.GetFileEntryKind(deployedPath, null) != FileEntryKind.Absent)
 			{
 				string sourcePath = ResolveVirtualSourcePath(link, p_mdtTarget);
-				p_tfmFileManager.DeleteLink(deployedPath, sourcePath);
+				// A stale inactive record can still own a deployed link. Require filesystem identity before removing it.
+				if (link.Active || p_tfmFileManager.IsSameFile(deployedPath, sourcePath))
+					p_tfmFileManager.DeleteLink(deployedPath, sourcePath);
 			}
 
 			link.Active = false;

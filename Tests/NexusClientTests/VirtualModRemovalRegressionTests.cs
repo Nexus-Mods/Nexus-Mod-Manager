@@ -184,6 +184,59 @@
 			}
 		}
 
+		/// <summary>Uninstall removes meshes that still link to the mod even when their records are inactive.</summary>
+		[Test]
+		public void NativeUninstall_RemovesDeployedMeshesWithInactiveLinkRecords()
+		{
+			using (var fixture = new RemovalFixture(ModInstallRoot.Data, realFiles: false))
+			{
+				IMod mod = fixture.CreateMod("GeneratedMeshes");
+				string[] meshes = { @"Meshes\Rocks\First.nif", @"Meshes\Rocks\Second.nif" };
+				var files = new TxFileManager();
+				foreach (string mesh in meshes)
+				{
+					fixture.Install(mod, mesh, "generated mesh");
+					if (files.GetFileEntryKind(fixture.Deployed(mesh), fixture.Staged(mod, mesh)) != FileEntryKind.HardLink)
+						Assert.Ignore("The test filesystem does not support hard links.");
+				}
+				foreach (IVirtualModLink link in fixture.Activator.VirtualLinks)
+					link.Active = false;
+
+				SynchronousUninstaller result = fixture.Uninstall(mod);
+
+				Assert.That(result.Succeeded, Is.True, result.CompletionMessage);
+				foreach (string mesh in meshes)
+					Assert.That(files.GetFileEntryKind(fixture.Deployed(mesh), null), Is.EqualTo(FileEntryKind.Absent));
+				Assert.That(fixture.Activator.VirtualLinks, Is.Empty);
+				Assert.That(fixture.InstallLog.GetModKey(mod), Is.Null);
+			}
+		}
+
+		/// <summary>A replacement mesh at an inactive link's path is preserved even if its contents match.</summary>
+		[Test]
+		public void NativeUninstall_PreservesUnlinkedMeshAtInactiveLinkPath()
+		{
+			using (var fixture = new RemovalFixture(ModInstallRoot.Data))
+			{
+				const string mesh = "Replaced.nif";
+				const string content = "generated mesh";
+				IMod mod = fixture.CreateMod("ReplacedMesh");
+				fixture.Install(mod, mesh, content);
+				string deployedPath = fixture.Deployed(mesh);
+				File.Delete(deployedPath);
+				File.WriteAllText(deployedPath, content);
+				fixture.Activator.VirtualLinks.Single().Active = false;
+
+				SynchronousUninstaller result = fixture.Uninstall(mod);
+
+				Assert.That(result.Succeeded, Is.False);
+				Assert.That(result.CompletionMessage, Does.Contain(mesh));
+				Assert.That(File.ReadAllText(deployedPath), Is.EqualTo(content));
+				Assert.That(fixture.Activator.VirtualLinks.Single().Active, Is.False);
+				Assert.That(fixture.InstallLog.GetModKey(mod), Is.Not.Null);
+			}
+		}
+
 		/// <summary>Legacy disable continues when the previous mesh is missing and retains its owner as inactive.</summary>
 		[TestCase(false)]
 		[TestCase(true)]
