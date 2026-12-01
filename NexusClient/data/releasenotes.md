@@ -1,5 +1,13 @@
 # NMM Community Edition release notes
 
+## Version 0.93.16
+
+**Bug fixes**
+
+- Fixed Cyberpunk 2077 installs that placed `.archive` and `.xl` files from a mod's enclosing folder in an extra subfolder. These files now install directly into `archive\pc\mod`.
+- Fixed mod uninstallation failing when a file marked inactive was still linked to the mod's staged copy.
+- Fixed a crash when a mod file was in use by another program during uninstall. NMM now reports the locked file so you can close the program and retry.
+
 ## Version 0.93.15
 
 **Bug fixes**
