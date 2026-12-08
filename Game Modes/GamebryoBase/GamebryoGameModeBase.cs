@@ -169,6 +169,7 @@ namespace Nexus.Client.Games.Gamebryo
 					policy.OfficialPluginsAreImplicitlyActive = true;
 					break;
 				case "SkyrimSE":
+					policy.AddForcedActivePlugin("_ResourcePack.esl");
 					policy.PersistenceStrategy = "singleFile";
 					policy.AppDataGameFolderName = "Skyrim Special Edition";
 					policy.IgnoreOfficialPlugins = true;
@@ -176,6 +177,7 @@ namespace Nexus.Client.Games.Gamebryo
 					policy.OfficialPluginsAreImplicitlyActive = true;
 					break;
 				case "SkyrimGOG":
+					policy.AddForcedActivePlugin("_ResourcePack.esl");
 					policy.PersistenceStrategy = "singleFile";
 					policy.AppDataGameFolderName = "Skyrim Special Edition GOG";
 					policy.IgnoreOfficialPlugins = true;

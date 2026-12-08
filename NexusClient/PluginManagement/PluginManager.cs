@@ -428,6 +428,14 @@ namespace Nexus.Client.PluginManagement
 				   GameMode.IsCriticalPlugin(p_plgPlugin);
 		}
 
+		/// <summary>Adds installed plugins that the game policy requires to stay active.</summary>
+		private void IncludeRequiredActivePlugins(IList<Plugin> p_lstOrderedPlugins, ISet<Plugin> p_setActivePlugins)
+		{
+			PluginManagementPolicy policy = Policy;
+			p_setActivePlugins.UnionWith(p_lstOrderedPlugins.Where(plugin =>
+				plugin != null && (IsProtectedPlugin(plugin) || policy.IsForcedActivePlugin(plugin.Filename))));
+		}
+
 		/// <summary>Identifies official plugin order owned by the game through its configured policy.</summary>
 		private bool IsGameManagedPluginOrder(Plugin plugin)
 		{
@@ -491,10 +499,7 @@ namespace Nexus.Client.PluginManagement
 			List<Plugin> correctedOrder = orderIncludesNativeConstraints ? new List<Plugin>(p_lstOrderedPlugins) : GetPolicyCorrectedOrder(p_lstOrderedPlugins);
 			HashSet<Plugin> desiredActivePlugins = new HashSet<Plugin>(p_setActivePlugins == null ? new List<Plugin>() : p_setActivePlugins.Where(x => x != null), PluginComparer.Filename);
 
-			foreach (Plugin protectedPlugin in correctedOrder.Where(IsProtectedPlugin))
-			{
-				desiredActivePlugins.Add(protectedPlugin);
-			}
+			IncludeRequiredActivePlugins(correctedOrder, desiredActivePlugins);
 
 			PluginSnapshot currentSnapshot = CurrentSnapshot;
 			PluginSnapshot snapshot = BuildPluginSnapshot(correctedOrder, desiredActivePlugins);
@@ -695,8 +700,7 @@ namespace Nexus.Client.PluginManagement
 				ActivePlugins.Where(x => x != null),
 				PluginComparer.Filename);
 
-			foreach (Plugin protectedPlugin in strictOrder.Where(IsProtectedPlugin))
-				activePlugins.Add(protectedPlugin);
+			IncludeRequiredActivePlugins(strictOrder, activePlugins);
 
 			/*
 			 * Validate explicitly in strict mode before changing the current mode.
@@ -790,6 +794,7 @@ namespace Nexus.Client.PluginManagement
 				.Concat(
 					GameMode.OrderedOfficialUnmanagedPluginNames ??
 					new string[0])
+				.Concat(Policy.ForcedActivePlugins.Select(name => Path.Combine(GameMode.PluginDirectory, name)))
 				.Distinct(StringComparer.OrdinalIgnoreCase);
 
 			foreach (string strPlugin in protectedPluginNames)
@@ -898,10 +903,10 @@ namespace Nexus.Client.PluginManagement
 				new HashSet<Plugin>(currentActive, PluginComparer.Filename);
 			requestedActive.UnionWith(requestedInactive);
 
-			PluginSnapshot requestedSnapshot =
-				BuildPluginSnapshot(correctedOrder, requestedActive);
+			PluginSnapshot currentSnapshot = CurrentSnapshot;
+			PluginSnapshot requestedSnapshot = BuildPluginSnapshot(correctedOrder, requestedActive);
 
-			if (!requestedSnapshot.HasErrors)
+			if (GetNewBlockingDiagnostics(currentSnapshot, requestedSnapshot).Count == 0)
 			{
 				TryApplyPluginState(correctedOrder, requestedActive);
 				return;
@@ -927,7 +932,7 @@ namespace Nexus.Client.PluginManagement
 						new HashSet<Plugin>(validActive, PluginComparer.Filename);
 					testActive.Add(candidate);
 
-					if (BuildPluginSnapshot(correctedOrder, testActive).HasErrors)
+					if (GetNewBlockingDiagnostics(currentSnapshot, BuildPluginSnapshot(correctedOrder, testActive)).Count > 0)
 						continue;
 
 					validActive.Add(candidate);
@@ -951,8 +956,8 @@ namespace Nexus.Client.PluginManagement
 				HashSet<Plugin> rejectedActive =
 					new HashSet<Plugin>(validActive, PluginComparer.Filename);
 				rejectedActive.UnionWith(pending);
-				TracePluginDiagnostics(
-					BuildPluginSnapshot(correctedOrder, rejectedActive));
+				TracePluginDiagnostics(GetNewBlockingDiagnostics(currentSnapshot,
+					BuildPluginSnapshot(correctedOrder, rejectedActive)));
 			}
 		}
 
@@ -1037,8 +1042,7 @@ namespace Nexus.Client.PluginManagement
 					completeRequestedActive.Remove(request.Key);
 			}
 
-			foreach (Plugin protectedPlugin in correctedOrder.Where(IsProtectedPlugin))
-				completeRequestedActive.Add(protectedPlugin);
+			IncludeRequiredActivePlugins(correctedOrder, completeRequestedActive);
 
 			PluginSnapshot completeRequestedSnapshot = BuildPluginSnapshot(correctedOrder, completeRequestedActive);
 			if (GetNewBlockingDiagnostics(currentSnapshot, completeRequestedSnapshot).Count == 0)
@@ -1471,8 +1475,7 @@ namespace Nexus.Client.PluginManagement
 			List<Plugin> correctedOrder = GetPolicyCorrectedOrder(p_lstOrderedPlugins);
 			HashSet<Plugin> activePlugins = new HashSet<Plugin>(p_lstActivePlugins == null ? new List<Plugin>() : p_lstActivePlugins.Where(x => x != null), PluginComparer.Filename);
 
-			foreach (Plugin protectedPlugin in correctedOrder.Where(IsProtectedPlugin))
-				activePlugins.Add(protectedPlugin);
+			IncludeRequiredActivePlugins(correctedOrder, activePlugins);
 
 			PluginSnapshot requestedSnapshot = BuildPluginSnapshot(correctedOrder, activePlugins);
 
@@ -1507,7 +1510,11 @@ namespace Nexus.Client.PluginManagement
 		/// <c>false</c> otherwise.</returns>
 		public bool CanChangeActiveState(Plugin p_plgPlugin)
 		{
-			return p_plgPlugin != null && !IsProtectedPlugin(p_plgPlugin) && !Policy.IsPluginActivationManagedByGame(p_plgPlugin.Filename);
+			if (p_plgPlugin == null || IsProtectedPlugin(p_plgPlugin))
+				return false;
+
+			PluginManagementPolicy policy = Policy;
+			return !policy.IsForcedActivePlugin(p_plgPlugin.Filename) && !policy.IsPluginActivationManagedByGame(p_plgPlugin.Filename);
 		}
 
 		public bool CanChangePluginOrder(Plugin p_plgPlugin)
@@ -1768,13 +1775,11 @@ namespace Nexus.Client.PluginManagement
 		{
 			List<Plugin> lstCurrentOrder = GetPolicyCorrectedOrder(p_lstCurrentOrderedPlugins);
 			HashSet<Plugin> hstCurrentActivePlugins = new HashSet<Plugin>(p_lstCurrentActivePlugins == null ? new List<Plugin>() : p_lstCurrentActivePlugins.Where(x => x != null), PluginComparer.Filename);
-			foreach (Plugin plgProtectedPlugin in lstCurrentOrder.Where(IsProtectedPlugin))
-				hstCurrentActivePlugins.Add(plgProtectedPlugin);
+			IncludeRequiredActivePlugins(lstCurrentOrder, hstCurrentActivePlugins);
 
 			List<Plugin> lstRequestedOrder = GetPolicyCorrectedOrder(p_lstRequestedOrderedPlugins);
 			HashSet<Plugin> hstRequestedActivePlugins = new HashSet<Plugin>(p_lstRequestedActivePlugins == null ? new List<Plugin>() : p_lstRequestedActivePlugins.Where(x => x != null), PluginComparer.Filename);
-			foreach (Plugin plgProtectedPlugin in lstRequestedOrder.Where(IsProtectedPlugin))
-				hstRequestedActivePlugins.Add(plgProtectedPlugin);
+			IncludeRequiredActivePlugins(lstRequestedOrder, hstRequestedActivePlugins);
 
 			PluginSnapshot psnCurrentSnapshot = BuildPluginSnapshot(lstCurrentOrder, hstCurrentActivePlugins);
 			PluginSnapshot psnCandidateSnapshot = BuildPluginSnapshot(lstRequestedOrder, hstRequestedActivePlugins);

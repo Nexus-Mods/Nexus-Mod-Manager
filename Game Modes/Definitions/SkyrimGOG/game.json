@@ -133,6 +133,9 @@
     ],
     "policy": {
       "schemaVersion": 1,
+      "forcedActivePlugins": [
+        "_ResourcePack.esl"
+      ],
       "addressSpaces": [
         {
           "addressClass": "Full",

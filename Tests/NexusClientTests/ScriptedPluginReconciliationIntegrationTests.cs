@@ -280,6 +280,59 @@ namespace NexusClientTests
             }
         }
 
+        /// <summary>Restores an installed Resource Pack at startup, even when the saved activation list omits it.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RequiredResourcePack_StartupRestoresOnlyInstalledPack(bool installed)
+        {
+            var definitions = new List<PluginDefinition> { new PluginDefinition("Dependent.esp", "_ResourcePack.esl") };
+            if (installed)
+                definitions.Add(new PluginDefinition("_ResourcePack.esl") { MasterFlag = true });
+
+            using (var context = new PluginManagerTestContext(definitions, new[] { "Dependent.esp" },
+                forcedActivePlugin: "_ResourcePack.esl"))
+            {
+                string[] expectedActive = installed ? new[] { "_ResourcePack.esl", "Dependent.esp" } : new[] { "Dependent.esp" };
+                CollectionAssert.AreEquivalent(expectedActive, context.ActivePluginNames);
+                Assert.That(context.ActivePluginSaveCount, Is.EqualTo(installed ? 1 : 0));
+                if (!installed)
+                    return;
+
+                Plugin pack = context.Manager.GetRegisteredPlugin(context.PathOf("_ResourcePack.esl"));
+                Assert.That(context.Manager.CanChangeActiveState(pack), Is.False);
+                Assert.That(context.Manager.CanChangePluginOrder(pack), Is.True);
+                context.Manager.ApplyPluginState(context.Manager.ManagedPlugins.ToList(), new[]
+                {
+                    context.Manager.GetRegisteredPlugin(context.PathOf("Dependent.esp"))
+                });
+                CollectionAssert.AreEquivalent(expectedActive, context.ActivePluginNames);
+                Assert.That(context.ActivePluginSaveCount, Is.EqualTo(1));
+            }
+        }
+
+        /// <summary>Auto-activation allows unrelated existing errors and still rejects new missing-master errors.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BasicInstall_AutoActivatesValidPluginsDespiteExistingErrors(bool includeInvalidPlugin)
+        {
+            using (var context = new PluginManagerTestContext(new[]
+            {
+                new PluginDefinition("Existing.esp", "MissingExisting.esm"),
+                new PluginDefinition("Incoming.esp"),
+                new PluginDefinition("Invalid.esp", "MissingIncoming.esm")
+            }, new[] { "Existing.esp" }))
+            {
+                var deployed = new List<string> { context.PathOf("Incoming.esp") };
+                if (includeInvalidPlugin)
+                    deployed.Add(context.PathOf("Invalid.esp"));
+
+                context.Manager.IntegrateDeployedPlugins(deployed);
+
+                CollectionAssert.AreEquivalent(new[] { "Existing.esp", "Incoming.esp" }, context.ActivePluginNames);
+                Assert.That(context.ActivePluginSaveCount, Is.EqualTo(1));
+            }
+        }
+
         /// <summary>
         /// Verifies additive final reconciliation preserves unrelated active plugins while applying the incoming plugin request.
         /// </summary>
@@ -701,7 +754,7 @@ namespace NexusClientTests
             /// <summary>
             /// Initializes a plugin manager with the supplied plugins and initial active set.
             /// </summary>
-            public PluginManagerTestContext(IList<PluginDefinition> p_lstDefinitions, IList<string> p_lstInitiallyActive = null, bool p_booRestrictionsDisabled = false, bool p_booIgnoreOfficialOrder = false, bool starfieldActivation = false)
+            public PluginManagerTestContext(IList<PluginDefinition> p_lstDefinitions, IList<string> p_lstInitiallyActive = null, bool p_booRestrictionsDisabled = false, bool p_booIgnoreOfficialOrder = false, bool starfieldActivation = false, string forcedActivePlugin = null)
             {
                 m_strRoot = Path.Combine(Path.GetTempPath(), "NMM-ScriptedPlugin-Reconcile-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(m_strRoot);
@@ -785,6 +838,7 @@ namespace NexusClientTests
 
                 PluginManagementPolicy policy = new PluginManagementPolicy { IgnoreOfficialPluginOrder = p_booIgnoreOfficialOrder, UseStarfieldActivationRules = starfieldActivation };
                 foreach (PluginDefinition definition in p_lstDefinitions.Where(x => x.ProtectedFlag || x.OfficialFlag)) policy.AddOfficialPlugin(definition.Name);
+                if (forcedActivePlugin != null) policy.AddForcedActivePlugin(forcedActivePlugin);
                 IGameMode gameMode = InterfaceStub<IGameMode>.Create((method, args) =>
                 {
                     switch (method.Name)
