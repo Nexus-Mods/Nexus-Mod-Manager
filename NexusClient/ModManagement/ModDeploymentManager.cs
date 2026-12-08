@@ -463,6 +463,7 @@ namespace Nexus.Client.ModManagement
 			string modKey = RequireModKey(p_modMod);
 			ModInstallMethod installMethod = m_ilgInstallLog.GetModInstallMethod(p_modMod);
 			VirtualModActivator virtualActivator = m_vmaVirtualModActivator as VirtualModActivator;
+			bool preserveUnverifiedFiles = !Nexus.Client.Games.GameModeRuntimePolicies.For(m_gmdGameMode.ModeId).RequiresReviewedNativeInstall;
 			using (virtualActivator == null ? null : virtualActivator.BeginVirtualRemovalOwnerLookup())
 			{
 				Stopwatch stopwatch = Stopwatch.StartNew();
@@ -489,7 +490,7 @@ namespace Nexus.Client.ModManagement
 						if (m_ilgInstallLog.IsDeploymentTargetPromoted(target))
 							RemovePromotedOwner(target, modKey, p_tfmFileManager, absentPaths);
 						else if (installMethod == ModInstallMethod.Virtual)
-							RemovePureVirtualOwner(target, modKey, p_tfmFileManager, absentPaths);
+							RemovePureVirtualOwner(target, modKey, p_tfmFileManager, absentPaths, preserveUnverifiedFiles);
 						if (targetStopwatch.ElapsedMilliseconds >= 1000)
 							Trace.TraceWarning("Deployment removal '{0}': target '{1}' took {2} ms.",
 								p_modMod.Filename, target, targetStopwatch.ElapsedMilliseconds);
@@ -706,7 +707,7 @@ namespace Nexus.Client.ModManagement
 		}
 
 		private void RemovePureVirtualOwner(ModDeploymentTarget p_mdtTarget, string p_strModKey,
-			TxFileManager p_tfmFileManager, ICollection<string> p_colAbsentPaths)
+			TxFileManager p_tfmFileManager, ICollection<string> p_colAbsentPaths, bool p_booPreserveUnverifiedFiles = false)
 		{
 			var owners = new List<string>(m_vmaVirtualModActivator.GetVirtualOwnerKeys(p_mdtTarget));
 			int ownerIndex = owners.FindIndex(x => x.Equals(p_strModKey, StringComparison.OrdinalIgnoreCase));
@@ -716,15 +717,30 @@ namespace Nexus.Client.ModManagement
 			string deploymentPath = GetDeploymentPath(p_mdtTarget);
 			string legacyOverwritePath = FindExistingVirtualOverwritePath(p_mdtTarget, owners);
 			bool currentWinner = ownerIndex == owners.Count - 1;
+			bool preserveFile = false;
 			if (currentWinner)
-				m_vmaVirtualModActivator.DetachVirtualLinkWithoutFallback(p_mdtTarget, p_strModKey, p_tfmFileManager);
+			{
+				if (p_booPreserveUnverifiedFiles && m_vmaVirtualModActivator is VirtualModActivator activator)
+				{
+					bool detached = activator.TryDetachVirtualLinkWithoutFallback(p_mdtTarget, p_strModKey, p_tfmFileManager);
+					// The last owner must still restore any original backup. Legacy file ownership is handled by the legacy uninstaller.
+					preserveFile = !detached && (owners.Count > 1 || string.IsNullOrEmpty(legacyOverwritePath)) &&
+						!StringComparer.OrdinalIgnoreCase.Equals(m_ilgInstallLog.GetCurrentFileOwnerKey(p_mdtTarget.RelativePath), p_strModKey) &&
+						!StringComparer.OrdinalIgnoreCase.Equals(m_ilgInstallLog.GetCurrentFileOwnerKey(deploymentPath), p_strModKey);
+				}
+				else
+					m_vmaVirtualModActivator.DetachVirtualLinkWithoutFallback(p_mdtTarget, p_strModKey, p_tfmFileManager);
+			}
 			m_vmaVirtualModActivator.RemoveVirtualLinkRecord(p_mdtTarget, p_strModKey);
 			owners.RemoveAt(ownerIndex);
+			if (preserveFile)
+				Trace.TraceWarning("Leaving '{0}' in place during uninstall: its inactive Virtual record does not match the deployed file.", deploymentPath);
 
+			bool restoreFallback = currentWinner && !preserveFile;
 			if (owners.Count > 0)
 			{
 				RelocateLegacyVirtualOverwrite(p_mdtTarget, legacyOverwritePath, owners[0], p_tfmFileManager);
-				if (currentWinner)
+				if (restoreFallback)
 				{
 					for (int index = owners.Count - 1; index >= 0; index--)
 						if (TryRestoreVirtualWinnerAfterRemoval(p_mdtTarget, owners[index], p_tfmFileManager))
@@ -735,9 +751,9 @@ namespace Nexus.Client.ModManagement
 				return;
 			}
 
-			if (currentWinner && !string.IsNullOrEmpty(legacyOverwritePath) && File.Exists(legacyOverwritePath))
+			if (restoreFallback && !string.IsNullOrEmpty(legacyOverwritePath) && File.Exists(legacyOverwritePath))
 				MoveOrCopyDelete(legacyOverwritePath, deploymentPath, p_tfmFileManager);
-			else if (currentWinner)
+			else if (restoreFallback)
 			{
 				VerifyRemovedDeploymentEntry(p_mdtTarget, p_tfmFileManager);
 				p_colAbsentPaths.Add(deploymentPath);

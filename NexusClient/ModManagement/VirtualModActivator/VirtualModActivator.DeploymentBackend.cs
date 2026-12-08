@@ -518,6 +518,12 @@ namespace Nexus.Client.ModManagement
 		/// <inheritdoc />
 		public void DetachVirtualLinkWithoutFallback(ModDeploymentTarget p_mdtTarget, string p_strOwnerKey, TxFileManager p_tfmFileManager)
 		{
+			TryDetachVirtualLinkWithoutFallback(p_mdtTarget, p_strOwnerKey, p_tfmFileManager);
+		}
+
+		/// <summary>Returns false when an inactive record cannot be matched to the deployed file.</summary>
+		internal bool TryDetachVirtualLinkWithoutFallback(ModDeploymentTarget p_mdtTarget, string p_strOwnerKey, TxFileManager p_tfmFileManager)
+		{
 			if (p_tfmFileManager == null)
 				throw new ArgumentNullException(nameof(p_tfmFileManager));
 
@@ -530,12 +536,14 @@ namespace Nexus.Client.ModManagement
 			{
 				string sourcePath = ResolveVirtualSourcePath(link, p_mdtTarget);
 				// A stale inactive record can still own a deployed link. Require filesystem identity before removing it.
-				if (link.Active || p_tfmFileManager.IsSameFile(deployedPath, sourcePath))
-					p_tfmFileManager.DeleteLink(deployedPath, sourcePath);
+				if (!link.Active && !p_tfmFileManager.IsSameFile(deployedPath, sourcePath))
+					return false;
+				p_tfmFileManager.DeleteLink(deployedPath, sourcePath);
 			}
 
 			link.Active = false;
 			enlistment.MarkDirty();
+			return true;
 		}
 
 		/// <inheritdoc />

@@ -212,28 +212,50 @@
 			}
 		}
 
-		/// <summary>A replacement mesh at an inactive link's path is preserved even if its contents match.</summary>
-		[Test]
-		public void NativeUninstall_PreservesUnlinkedMeshAtInactiveLinkPath()
+		/// <summary>An unverified mesh at an inactive link's path is preserved while uninstall removes the remaining files.</summary>
+		[TestCase(false)]
+		[TestCase(true)]
+		public void NativeUninstall_PreservesUnlinkedMeshAtInactiveLinkPath(bool hasPreviousOwner)
 		{
 			using (var fixture = new RemovalFixture(ModInstallRoot.Data))
 			{
 				const string mesh = "Replaced.nif";
+				const string ownedMesh = "Owned.nif";
+				const string deletedMesh = "Deleted.nif";
 				const string content = "generated mesh";
+				IMod previousOwner = null;
+				if (hasPreviousOwner)
+				{
+					previousOwner = fixture.CreateMod("PreviousMesh");
+					fixture.Install(previousOwner, mesh, "previous mesh");
+				}
 				IMod mod = fixture.CreateMod("ReplacedMesh");
 				fixture.Install(mod, mesh, content);
+				fixture.Install(mod, ownedMesh, "another generated mesh");
+				fixture.Install(mod, deletedMesh, "removed by the user");
+				File.Delete(fixture.Deployed(deletedMesh));
 				string deployedPath = fixture.Deployed(mesh);
 				File.Delete(deployedPath);
 				File.WriteAllText(deployedPath, content);
-				fixture.Activator.VirtualLinks.Single().Active = false;
+				foreach (IVirtualModLink link in fixture.Activator.VirtualLinks.Where(link =>
+					StringComparer.OrdinalIgnoreCase.Equals(link.VirtualModPath, mesh)))
+					link.Active = false;
 
 				SynchronousUninstaller result = fixture.Uninstall(mod);
 
-				Assert.That(result.Succeeded, Is.False);
-				Assert.That(result.CompletionMessage, Does.Contain(mesh));
+				Assert.That(result.Succeeded, Is.True, result.CompletionMessage);
 				Assert.That(File.ReadAllText(deployedPath), Is.EqualTo(content));
-				Assert.That(fixture.Activator.VirtualLinks.Single().Active, Is.False);
-				Assert.That(fixture.InstallLog.GetModKey(mod), Is.Not.Null);
+				Assert.That(File.Exists(fixture.Deployed(ownedMesh)), Is.False);
+				Assert.That(File.Exists(fixture.Deployed(deletedMesh)), Is.False);
+				Assert.That(fixture.InstallLog.GetModKey(mod), Is.Null);
+				if (hasPreviousOwner)
+				{
+					IVirtualModLink previousLink = fixture.Activator.VirtualLinks.Single();
+					Assert.That(previousLink.ModInfo.ModFileName, Is.EqualTo(Path.GetFileName(previousOwner.Filename)));
+					Assert.That(previousLink.Active, Is.False);
+				}
+				else
+					Assert.That(fixture.Activator.VirtualLinks, Is.Empty);
 			}
 		}
 
