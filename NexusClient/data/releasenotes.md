@@ -1,5 +1,13 @@
 # NMM Community Edition release notes
 
+## Version 0.93.17
+
+**Bug fixes**
+
+- Fixed a startup issue that could disable the installed Creation Club Resource Pack (`_ResourcePack.esl`) in Skyrim Special Edition on Steam and GOG.
+- Fixed valid plugins staying disabled after installation when the existing load order had unrelated errors.
+- Added a tentative fix for PGPatcher-related uninstall failures when a deployed file no longer matches the mod's staged copy.
+
 ## Version 0.93.16
 
 **Bug fixes**
