@@ -463,7 +463,7 @@ namespace Nexus.Client.ModManagement
 			string modKey = RequireModKey(p_modMod);
 			ModInstallMethod installMethod = m_ilgInstallLog.GetModInstallMethod(p_modMod);
 			VirtualModActivator virtualActivator = m_vmaVirtualModActivator as VirtualModActivator;
-			bool preserveUnverifiedFiles = !Nexus.Client.Games.GameModeRuntimePolicies.For(m_gmdGameMode.ModeId).RequiresReviewedNativeInstall;
+			bool allowUninstallRecovery = !Nexus.Client.Games.GameModeRuntimePolicies.For(m_gmdGameMode.ModeId).RequiresReviewedNativeInstall;
 			using (virtualActivator == null ? null : virtualActivator.BeginVirtualRemovalOwnerLookup())
 			{
 				Stopwatch stopwatch = Stopwatch.StartNew();
@@ -488,9 +488,9 @@ namespace Nexus.Client.ModManagement
 						p_actProgress?.Invoke(target, processedTargetCount, targets.Count);
 						targetStopwatch.Restart();
 						if (m_ilgInstallLog.IsDeploymentTargetPromoted(target))
-							RemovePromotedOwner(target, modKey, p_tfmFileManager, absentPaths);
+							RemovePromotedOwner(target, modKey, p_tfmFileManager, absentPaths, allowUninstallRecovery);
 						else if (installMethod == ModInstallMethod.Virtual)
-							RemovePureVirtualOwner(target, modKey, p_tfmFileManager, absentPaths, preserveUnverifiedFiles);
+							RemovePureVirtualOwner(target, modKey, p_tfmFileManager, absentPaths, allowUninstallRecovery);
 						if (targetStopwatch.ElapsedMilliseconds >= 1000)
 							Trace.TraceWarning("Deployment removal '{0}': target '{1}' took {2} ms.",
 								p_modMod.Filename, target, targetStopwatch.ElapsedMilliseconds);
@@ -628,19 +628,38 @@ namespace Nexus.Client.ModManagement
 			MoveToBackup(p_mdtTarget, p_strOwnerKey, p_strDeploymentPath, p_tfmFileManager);
 		}
 
+		/// <summary>Removes a promoted owner and restores the highest available replacement when needed.</summary>
 		private void RemovePromotedOwner(ModDeploymentTarget p_mdtTarget, string p_strModKey,
-			TxFileManager p_tfmFileManager, ICollection<string> p_colAbsentPaths)
+			TxFileManager p_tfmFileManager, ICollection<string> p_colAbsentPaths, bool p_booAllowMissingVirtualLinks = false)
 		{
 			var owners = new List<string>(m_ilgInstallLog.GetDeploymentOwnerKeys(p_mdtTarget));
 			int ownerIndex = owners.FindIndex(x => x.Equals(p_strModKey, StringComparison.OrdinalIgnoreCase));
 			if (ownerIndex < 0)
 				return;
 
-			TouchDeploymentRecoveryTarget(p_mdtTarget);
 			bool virtualOwner = GetOwnerMethod(p_strModKey) == ModInstallMethod.Virtual;
 			bool currentWinner = ownerIndex == owners.Count - 1;
 			string deploymentPath = GetDeploymentPath(p_mdtTarget);
-			if (currentWinner)
+			IReadOnlyList<string> virtualOwners = p_booAllowMissingVirtualLinks ? m_vmaVirtualModActivator.GetVirtualOwnerKeys(p_mdtTarget) : null;
+			bool missingVirtualLink = virtualOwner && virtualOwners != null && !virtualOwners.Contains(p_strModKey, StringComparer.OrdinalIgnoreCase);
+			if (missingVirtualLink)
+			{
+				Trace.TraceWarning("Promoted deployment target '{1}' refers to Virtual owner '{0}', whose link is missing.", p_strModKey, p_mdtTarget);
+				if (currentWinner && p_tfmFileManager.GetFileEntryKind(deploymentPath, null) != FileEntryKind.Absent)
+				{
+					// With competing owners, clearing the stack or restoring a backup would misattribute or replace this file.
+					if (virtualOwners.Count > 0 || owners.Any(key => GetOwnerMethod(key) != ModInstallMethod.Virtual))
+						throw new IOException(String.Format("Cannot safely remove Virtual owner '{1}' from '{0}': the deployed file is still present and the target has other owners.", p_mdtTarget, p_strModKey));
+
+					m_ilgInstallLog.RemoveDeploymentTarget(p_mdtTarget);
+					Trace.TraceWarning("Leaving '{0}' in place during uninstall because its Virtual link is missing.", deploymentPath);
+					return;
+				}
+			}
+
+			if (!missingVirtualLink || currentWinner)
+				TouchDeploymentRecoveryTarget(p_mdtTarget);
+			if (currentWinner && !missingVirtualLink)
 			{
 				if (virtualOwner)
 					m_vmaVirtualModActivator.DetachVirtualLinkWithoutFallback(p_mdtTarget, p_strModKey, p_tfmFileManager);
@@ -648,9 +667,9 @@ namespace Nexus.Client.ModManagement
 					p_tfmFileManager.Delete(deploymentPath);
 			}
 
-			if (virtualOwner)
+			if (virtualOwner && !missingVirtualLink)
 				m_vmaVirtualModActivator.RemoveVirtualLinkRecord(p_mdtTarget, p_strModKey);
-			else if (!currentWinner)
+			else if (!virtualOwner && !currentWinner)
 				DeleteBackupIfPresent(p_mdtTarget, p_strModKey, p_tfmFileManager);
 
 			owners.RemoveAt(ownerIndex);
@@ -660,25 +679,24 @@ namespace Nexus.Client.ModManagement
 				return;
 			}
 
-			RestorePromotedWinner(p_mdtTarget, deploymentPath, owners, p_tfmFileManager, p_colAbsentPaths);
+			RestorePromotedWinner(p_mdtTarget, deploymentPath, owners, p_tfmFileManager, p_colAbsentPaths, virtualOwners);
 		}
 
+		/// <summary>Restores a promoted winner, dropping stale Virtual references during ordinary uninstall.</summary>
 		private void RestorePromotedWinner(ModDeploymentTarget p_mdtTarget, string p_strDeploymentPath,
-			List<string> p_lstOwners, TxFileManager p_tfmFileManager, ICollection<string> p_colAbsentPaths)
+			List<string> p_lstOwners, TxFileManager p_tfmFileManager, ICollection<string> p_colAbsentPaths, IReadOnlyList<string> p_lstVirtualOwners)
 		{
-			if (p_lstOwners.Count == 0)
-			{
-				VerifyRemovedDeploymentEntry(p_mdtTarget, p_tfmFileManager);
-				m_ilgInstallLog.RemoveDeploymentTarget(p_mdtTarget);
-				p_colAbsentPaths.Add(p_strDeploymentPath);
-				return;
-			}
-
 			for (int index = p_lstOwners.Count - 1; index >= 0; index--)
 			{
 				string restoreOwnerKey = p_lstOwners[index];
 				if (GetOwnerMethod(restoreOwnerKey) == ModInstallMethod.Virtual)
 				{
+					if (p_lstVirtualOwners != null && !p_lstVirtualOwners.Contains(restoreOwnerKey, StringComparer.OrdinalIgnoreCase))
+					{
+						Trace.TraceWarning("Removing stale Virtual replacement '{0}' from promoted deployment target '{1}': no Virtual link is registered.", restoreOwnerKey, p_mdtTarget);
+						p_lstOwners.RemoveAt(index);
+						continue;
+					}
 					if (!TryRestoreVirtualWinnerAfterRemoval(p_mdtTarget, restoreOwnerKey, p_tfmFileManager))
 						continue;
 				}
@@ -703,7 +721,10 @@ namespace Nexus.Client.ModManagement
 
 			VerifyRemovedDeploymentEntry(p_mdtTarget, p_tfmFileManager);
 			p_colAbsentPaths.Add(p_strDeploymentPath);
-			m_ilgInstallLog.SetDeploymentOwners(p_mdtTarget, p_lstOwners);
+			if (p_lstOwners.Count == 0)
+				m_ilgInstallLog.RemoveDeploymentTarget(p_mdtTarget);
+			else
+				m_ilgInstallLog.SetDeploymentOwners(p_mdtTarget, p_lstOwners);
 		}
 
 		private void RemovePureVirtualOwner(ModDeploymentTarget p_mdtTarget, string p_strModKey,

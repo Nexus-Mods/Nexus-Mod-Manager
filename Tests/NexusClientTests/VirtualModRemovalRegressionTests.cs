@@ -353,6 +353,102 @@
 			}
 		}
 
+		/// <summary>Uninstall clears a stale promoted target without removing its unverified file or plugin registration.</summary>
+		[Test]
+		public void NativeUninstall_MissingOnlyPromotedVirtualLinkPreservesExistingFile()
+		{
+			using (var fixture = new RemovalFixture(ModInstallRoot.Data))
+			{
+				IMod mod = fixture.CreateMod("MissingPromotedLink");
+				const string plugin = "Unverified.esp";
+				const string ownedMesh = "Owned.nif";
+				fixture.Install(mod, ownedMesh, "owned mesh");
+				ModDeploymentTarget target = ModDeploymentTargetResolver.FromCanonical(ModDeploymentRoot.Data, plugin);
+				fixture.InstallLog.SetDeploymentOwners(target, new[] { fixture.InstallLog.GetModKey(mod) });
+				File.WriteAllText(fixture.Deployed(plugin), "unverified file");
+
+				SynchronousUninstaller result = fixture.Uninstall(mod);
+
+				Assert.That(result.Succeeded, Is.True, result.CompletionMessage);
+				Assert.That(fixture.InstallLog.GetModKey(mod), Is.Null);
+				Assert.That(fixture.InstallLog.IsDeploymentTargetPromoted(target), Is.False);
+				Assert.That(File.Exists(fixture.Deployed(ownedMesh)), Is.False);
+				Assert.That(File.ReadAllText(fixture.Deployed(plugin)), Is.EqualTo("unverified file"));
+				Assert.That(fixture.RemovedPlugins, Does.Not.Contain(fixture.Deployed(plugin)));
+			}
+		}
+
+		/// <summary>Uninstall removes a stale Virtual reference only when it can keep or safely restore the Direct owner.</summary>
+		[TestCase(false, true)]
+		[TestCase(true, false)]
+		[TestCase(true, true)]
+		public void NativeUninstall_MissingPromotedVirtualLinkWithDirectOwner(bool virtualWinner, bool filePresent)
+		{
+			using (var fixture = new RemovalFixture(ModInstallRoot.Data))
+			{
+				IMod virtualMod = fixture.CreateMod("VirtualOwnerMissingLink");
+				IMod direct = fixture.CreateMod("DirectOwner");
+				const string mesh = "Shared.nif";
+				fixture.Install(virtualMod, mesh, "virtual payload");
+				string virtualKey = fixture.InstallLog.GetModKey(virtualMod);
+				ModDeploymentTarget target = ModDeploymentTargetResolver.FromCanonical(ModDeploymentRoot.Data, mesh);
+				fixture.InstallDirect(direct, target, "direct payload");
+				string directKey = fixture.InstallLog.GetModKey(direct);
+				if (virtualWinner)
+				{
+					fixture.Deployment.SwitchPromotedOwner(target, virtualKey);
+					File.Delete(fixture.Deployed(mesh));
+					if (filePresent)
+						File.WriteAllText(fixture.Deployed(mesh), "unverified file");
+				}
+				fixture.Activator.SetCurrentList(Array.Empty<IVirtualModLink>());
+
+				SynchronousUninstaller result = fixture.Uninstall(virtualMod);
+
+				if (virtualWinner && filePresent)
+				{
+					Assert.That(result.Succeeded, Is.False);
+					Assert.That(File.ReadAllText(fixture.Deployed(mesh)), Is.EqualTo("unverified file"));
+					Assert.That(fixture.InstallLog.GetModKey(virtualMod), Is.EqualTo(virtualKey));
+					Assert.That(fixture.InstallLog.GetDeploymentOwnerKeys(target), Is.EqualTo(new[] { directKey, virtualKey }));
+				}
+				else
+				{
+					Assert.That(result.Succeeded, Is.True, result.CompletionMessage);
+					Assert.That(fixture.InstallLog.GetModKey(virtualMod), Is.Null);
+					Assert.That(fixture.InstallLog.GetDeploymentOwnerKeys(target), Is.EqualTo(new[] { directKey }));
+					Assert.That(File.ReadAllText(fixture.Deployed(mesh)), Is.EqualTo("direct payload"));
+				}
+			}
+		}
+
+		/// <summary>A missing promoted Virtual fallback does not prevent restoring a lower owner with a valid link.</summary>
+		[Test]
+		public void NativeUninstall_SkipsMissingPromotedVirtualFallback()
+		{
+			using (var fixture = new RemovalFixture(ModInstallRoot.Data))
+			{
+				IMod lower = fixture.CreateMod("LowerVirtualOwner");
+				IMod missing = fixture.CreateMod("MissingVirtualFallback");
+				IMod winner = fixture.CreateMod("DirectWinner");
+				const string mesh = "Shared.nif";
+				fixture.Install(lower, mesh, "lower payload");
+				fixture.Install(missing, mesh, "missing link payload");
+				ModDeploymentTarget target = ModDeploymentTargetResolver.FromCanonical(ModDeploymentRoot.Data, mesh);
+				fixture.InstallDirect(winner, target, "direct payload");
+				fixture.Activator.SetCurrentList(fixture.Activator.VirtualLinks.Where(link =>
+				link.ModInfo.ModFileName == Path.GetFileName(lower.Filename)).ToArray());
+
+				SynchronousUninstaller result = fixture.Uninstall(winner);
+
+				Assert.That(result.Succeeded, Is.True, result.CompletionMessage);
+				Assert.That(fixture.InstallLog.GetModKey(winner), Is.Null);
+				Assert.That(fixture.InstallLog.GetModKey(missing), Is.Not.Null);
+				Assert.That(fixture.InstallLog.GetDeploymentOwnerKeys(target), Is.EqualTo(new[] { fixture.InstallLog.GetModKey(lower) }));
+				Assert.That(File.ReadAllText(fixture.Deployed(mesh)), Is.EqualTo("lower payload"));
+			}
+		}
+
 		/// <summary>Present but unreadable replacement content still reports failure and restores the removed winner.</summary>
 		[Test]
 		public void LinkDisable_LockedReplacementStillRollsBack()
@@ -1592,6 +1688,17 @@
 					true, false, m_installRoot, new ModLinkInstallDecision(true));
 				Activator.SaveList(false);
 			}
+			/// <summary>Deploys a Direct file through the coordinator to create or update a promoted target.</summary>
+			public void InstallDirect(IMod mod, ModDeploymentTarget target, string content)
+			{
+				using (var scope = new TransactionScope())
+				{
+					InstallLog.AddActiveMod(mod, m_installRoot, ModInstallMethod.Direct);
+					Deployment.InstallDirectFile(mod, target, Encoding.UTF8.GetBytes(content), new TxFileManager());
+					scope.Complete();
+				}
+			}
+
 			/// <summary>
 			/// Recreates persisted upgrade metadata whose archive and download identities predate its native owner.
 			/// </summary>
