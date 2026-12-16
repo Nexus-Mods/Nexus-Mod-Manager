@@ -1238,26 +1238,32 @@
 
 		private string GetDeployedFilePath(IVirtualModLink p_vmlLink, IMod p_modMod)
 		{
-			if (p_vmlLink == null || string.IsNullOrWhiteSpace(p_vmlLink.VirtualModPath))
+			return p_vmlLink == null ? string.Empty : GetDeployedFilePath(p_modMod, p_vmlLink.VirtualModPath, p_vmlLink.InstallRoot);
+		}
+
+		/// <summary>Resolves the physical destination using the same game path rules as Virtual deployment.</summary>
+		private string GetDeployedFilePath(IMod p_modMod, string p_strPath, ModInstallRoot p_mirInstallRoot)
+		{
+			if (string.IsNullOrWhiteSpace(p_strPath))
 				return string.Empty;
 
 			try
 			{
-				string strAdjustedPath = p_vmlLink.VirtualModPath;
+				string strAdjustedPath = p_strPath;
 
-				if (p_vmlLink.InstallRoot != ModInstallRoot.GameRoot)
+				if (p_mirInstallRoot != ModInstallRoot.GameRoot)
 				{
 					if (p_modMod != null)
-						strAdjustedPath = GetAdjustedVirtualPath(p_modMod, p_vmlLink.VirtualModPath, p_vmlLink.InstallRoot);
+						strAdjustedPath = GetAdjustedVirtualPath(p_modMod, p_strPath, p_mirInstallRoot);
 					else
-						strAdjustedPath = GameMode.GetModFormatAdjustedPath(null, p_vmlLink.VirtualModPath, true);
+						strAdjustedPath = GameMode.GetModFormatAdjustedPath(null, p_strPath, true);
 				}
 
 				if (string.IsNullOrWhiteSpace(strAdjustedPath))
 					return string.Empty;
 
-				string strInstallRoot = GetInstallRootPath(p_vmlLink.InstallRoot);
-				if (p_vmlLink.InstallRoot == ModInstallRoot.Default &&
+				string strInstallRoot = GetInstallRootPath(p_mirInstallRoot);
+				if (p_mirInstallRoot == ModInstallRoot.Default &&
 					p_modMod != null &&
 					GameMode.HasSecondaryInstallPath &&
 					GameMode.CheckSecondaryInstall(p_modMod, strAdjustedPath))
@@ -1724,6 +1730,24 @@
 		public int CheckFileLink(string p_strFilePath, ModInstallRoot p_mirInstallRoot, out IMod p_modMod, out List<IVirtualModLink> p_lstFileLinks)
 		{
 			return CheckFileLink(p_strFilePath, p_mirInstallRoot, -1, out p_modMod, out p_lstFileLinks);
+		}
+
+		/// <summary>Finds overwrite candidates at the incoming link's physical destination.</summary>
+		internal int CheckFileLinkForInstall(IMod p_modIncoming, string p_strFilePath, ModInstallRoot p_mirInstallRoot,
+			out IMod p_modOwner, out List<IVirtualModLink> p_lstFileLinks, out string p_strDeploymentPath)
+		{
+			p_strDeploymentPath = GetDeployedFilePath(p_modIncoming, p_strFilePath, p_mirInstallRoot);
+			IVirtualModLink[] links = GetVirtualOwnerLinksForDeploymentPath(p_strDeploymentPath);
+			if (links.Length == 0)
+			{
+				p_modOwner = File.Exists(p_strDeploymentPath) ? DummyMod : null;
+				p_lstFileLinks = null;
+				return -1;
+			}
+
+			p_lstFileLinks = new List<IVirtualModLink>(links);
+			p_modOwner = FindManagedMod(links.OrderBy(x => x.Priority).First().ModInfo);
+			return links.Max(x => x.Priority);
 		}
 
 		private int CheckFileLink(string p_strFilePath, int p_intCurrentPriority, out IMod p_modMod)
@@ -3443,9 +3467,15 @@
 
 		public bool OverwriteLooseFile(string p_strFilePath, string p_strModFileName, ModInstallRoot p_mirInstallRoot)
 		{
+			return OverwriteLooseFile(p_strFilePath, p_strModFileName, p_mirInstallRoot, null);
+		}
+
+		/// <summary>Backs up the physical loose file under the logical path used by the Virtual link record.</summary>
+		internal bool OverwriteLooseFile(string p_strFilePath, string p_strModFileName, ModInstallRoot p_mirInstallRoot, string p_strDeploymentPath)
+		{
 			try
 			{
-				string strSource = Path.Combine(GetInstallRootPath(p_mirInstallRoot), p_strFilePath);
+				string strSource = p_strDeploymentPath ?? Path.Combine(GetInstallRootPath(p_mirInstallRoot), p_strFilePath);
 				string strDest = GetVirtualOverwritePath(p_strModFileName, p_strFilePath, p_mirInstallRoot);
 
 				if (File.Exists(strSource))

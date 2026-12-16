@@ -138,8 +138,7 @@ namespace Nexus.Client.ModManagement
 			if (!booLink.HasValue)
 			{
 				IMod modCurrentOwner;
-				List<IVirtualModLink> lstCurrentLinks;
-				VirtualModActivator.CheckFileLink(p_strBaseFilePath, p_mirInstallRoot, out modCurrentOwner, out lstCurrentLinks);
+				VirtualModActivator.CheckFileLinkForInstall(p_modMod, p_strBaseFilePath, p_mirInstallRoot, out modCurrentOwner, out _, out _);
 				if (IsSameManagedOwner(modCurrentOwner, p_modMod))
 					booLink = true;
 			}
@@ -227,7 +226,8 @@ namespace Nexus.Client.ModManagement
 		/// <returns><c>true</c> to activate the incoming link, <c>false</c> to keep it inactive, or <c>null</c> to skip it.</returns>
 		private bool? TestOverwriteFileLink(IMod p_modMod, string p_strBaseFilePath, ModInstallRoot p_mirInstallRoot, out int p_intPriority, out List<IVirtualModLink> p_lstModLinks, bool p_booDecisionOnly, ModLinkInstallDecision p_midPreResolvedDecision, out ModLinkInstallDecision p_midResolvedDecision)
 		{
-			int intFileLinkPriority = VirtualModActivator.CheckFileLink(p_strBaseFilePath, p_mirInstallRoot, out IMod modCheck, out p_lstModLinks);
+			int intFileLinkPriority = VirtualModActivator.CheckFileLinkForInstall(p_modMod, p_strBaseFilePath, p_mirInstallRoot,
+				out IMod modCheck, out p_lstModLinks, out string deploymentPath);
 			p_intPriority = intFileLinkPriority;
 			p_midResolvedDecision = new ModLinkInstallDecision();
 			string strLoweredPath = p_strBaseFilePath.ToLowerInvariant();
@@ -239,7 +239,7 @@ namespace Nexus.Client.ModManagement
 				if (_overwriteFolders.Contains(Path.GetDirectoryName(strLoweredPath)))
 				{
 					if (booPromptLooseTxtConflict && !p_booDecisionOnly)
-						VirtualModActivator.OverwriteLooseFile(p_strBaseFilePath, Path.GetFileName(p_modMod.Filename), p_mirInstallRoot);
+						VirtualModActivator.OverwriteLooseFile(p_strBaseFilePath, Path.GetFileName(p_modMod.Filename), p_mirInstallRoot, deploymentPath);
 					return true;
 				}
 
@@ -249,7 +249,7 @@ namespace Nexus.Client.ModManagement
 				if (_overwriteAll)
 				{
 					if (booPromptLooseTxtConflict && !p_booDecisionOnly)
-						VirtualModActivator.OverwriteLooseFile(p_strBaseFilePath, Path.GetFileName(p_modMod.Filename), p_mirInstallRoot);
+						VirtualModActivator.OverwriteLooseFile(p_strBaseFilePath, Path.GetFileName(p_modMod.Filename), p_mirInstallRoot, deploymentPath);
 					return true;
 				}
 
@@ -269,7 +269,7 @@ namespace Nexus.Client.ModManagement
 				if (!booPromptLooseTxtConflict)
 				{
 					if (!p_booDecisionOnly)
-						VirtualModActivator.OverwriteLooseFile(p_strBaseFilePath, Path.GetFileName(p_modMod.Filename), p_mirInstallRoot);
+						VirtualModActivator.OverwriteLooseFile(p_strBaseFilePath, Path.GetFileName(p_modMod.Filename), p_mirInstallRoot, deploymentPath);
 					return true;
 				}
 
@@ -282,7 +282,7 @@ namespace Nexus.Client.ModManagement
 					p_midPreResolvedDecision,
 					out p_midResolvedDecision);
 				if (booOverwrite && !p_booDecisionOnly)
-					VirtualModActivator.OverwriteLooseFile(p_strBaseFilePath, Path.GetFileName(p_modMod.Filename), p_mirInstallRoot);
+					VirtualModActivator.OverwriteLooseFile(p_strBaseFilePath, Path.GetFileName(p_modMod.Filename), p_mirInstallRoot, deploymentPath);
 				return booOverwrite ? (bool?)true : null;
 			}
 

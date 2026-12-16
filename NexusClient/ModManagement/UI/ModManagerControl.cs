@@ -2101,7 +2101,9 @@ namespace Nexus.Client.ModManagement.UI
 
 			LinkActivationTask task = e.Argument as LinkActivationTask;
 			if (task != null && task.Status == Nexus.Client.BackgroundTasks.TaskStatus.Error)
-				MessageBox.Show(this, task.OverallMessage, LanguageManager.Get("Common.Dialog.ErrorTitle", "Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+				MessageBox.Show(this, task.OverallMessage,
+					task.MissingStagedFiles ? LanguageManager.Get("Common.Dialog.MessageTitle", "Message") : LanguageManager.Get("Common.Dialog.ErrorTitle", "Error"),
+					MessageBoxButtons.OK, task.MissingStagedFiles ? MessageBoxIcon.Information : MessageBoxIcon.Error);
 
 			IMod modMod = sender as IMod;
 			if (modMod != null && (task == null || task.Status == Nexus.Client.BackgroundTasks.TaskStatus.Complete))

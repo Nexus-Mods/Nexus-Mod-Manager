@@ -46,6 +46,9 @@ namespace Nexus.Client.ModManagement
 
 		public bool Disabling { get; }
 
+		/// <summary>Gets whether reactivation stopped because the mod's staged files were missing.</summary>
+		internal bool MissingStagedFiles { get; private set; }
+
 		#endregion
 
 		private readonly HashSet<string> m_hstDeployedPluginPaths =
@@ -261,6 +264,7 @@ namespace Nexus.Client.ModManagement
 		/// <summary>Changes deployment state while leaving expected filesystem failures to the task boundary.</summary>
 		private object ChangeModActivation()
 		{
+            MissingStagedFiles = false;
             var lotsOfLinks = false;
 			var intProgress = 0;
 			double dblRatio = 0;
@@ -289,7 +293,11 @@ namespace Nexus.Client.ModManagement
 				{
 					VirtualModActivator.PublishPendingDeploymentChanges();
 					TraceUtil.TraceException(deploymentResult.Failure);
-					OverallMessage = LanguageManager.Format("Tasks.ModLinks.Failed", "LinkActivationTask failed: {0}", deploymentResult.Failure.Message);
+					MissingStagedFiles = deploymentResult.MissingStagedFiles;
+					OverallMessage = MissingStagedFiles
+						? LanguageManager.Format("Tasks.ModLinks.MissingStagedFiles",
+							"NMM could not find the VirtualInstall files for '{0}'. Uninstall and reinstall the mod to restore the missing files.", Mod.ModName)
+						: LanguageManager.Format("Tasks.ModLinks.Failed", "LinkActivationTask failed: {0}", deploymentResult.Failure.Message);
 					Status = TaskStatus.Error;
 					return null;
 				}

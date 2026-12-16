@@ -233,29 +233,52 @@ namespace Nexus.Client.Wabbajack.UI
 		{
 			if (_busy || !IsAvailable) return;
 			BeginOperation(L("Loading", "Loading Wabbajack lists..."));
+			CancellationToken token = _operation.Token;
+			string game = _configuration.Game;
+			bool cancelled = false;
 			try
 			{
-				WabbajackCatalogue catalogue = await _client.LoadAsync(_operation.Token);
+				var loaded = await Task.Run(async () =>
+				{
+					WabbajackCatalogue catalogue = await _client.LoadAsync(token).ConfigureAwait(false);
+					token.ThrowIfCancellationRequested();
+					return new
+					{
+						Catalogue = catalogue,
+						Tags = catalogue.Lists.Where(list => string.Equals(list.Game, game, StringComparison.OrdinalIgnoreCase))
+							.SelectMany(list => list.Tags).Distinct().OrderBy(tag => tag).ToArray(),
+						Mods = catalogue.GetModsForGame(game).OrderBy(mod => mod).ToArray()
+					};
+				}, token);
 				if (IsDisposed) return;
-				_catalogue = catalogue;
+				token.ThrowIfCancellationRequested();
 				_updatingFilters = true;
-				HashSet<string> selectedTags = new HashSet<string>(_tags.Properties.Items.GetCheckedValues().Cast<string>());
-				HashSet<string> selectedMods = new HashSet<string>(_mods.Properties.Items.GetCheckedValues().Cast<string>());
-				_tags.Properties.Items.Clear();
-				_mods.Properties.Items.Clear();
-				_tags.SetEditValue(string.Empty);
-				_mods.SetEditValue(string.Empty);
-				foreach (string tag in catalogue.Lists.Where(list => string.Equals(list.Game, _configuration.Game, StringComparison.OrdinalIgnoreCase))
-					.SelectMany(list => list.Tags).Distinct().OrderBy(tag => tag)) _tags.Properties.Items.Add(tag, tag);
-				foreach (string mod in catalogue.SearchIndex.AllMods.OrderBy(mod => mod)) _mods.Properties.Items.Add(mod, mod);
-				foreach (CheckedListBoxItem item in _tags.Properties.Items) item.CheckState = selectedTags.Contains((string)item.Value) ? CheckState.Checked : CheckState.Unchecked;
-				foreach (CheckedListBoxItem item in _mods.Properties.Items) item.CheckState = selectedMods.Contains((string)item.Value) ? CheckState.Checked : CheckState.Unchecked;
+				UpdateFilterItems(_tags, loaded.Tags);
+				UpdateFilterItems(_mods, loaded.Mods);
+				_catalogue = loaded.Catalogue;
 				_updatingFilters = false;
 				ApplyFilters();
 			}
-			catch (OperationCanceledException) { if (!IsDisposed) _activity.Detail = L("Cancelled", "Cancelled."); }
+			catch (OperationCanceledException) when (token.IsCancellationRequested) { cancelled = true; }
 			catch (Exception error) { ReportError(error); }
-			finally { _updatingFilters = false; EndOperation(); }
+			finally { _updatingFilters = false; EndOperation(cancelled); }
+		}
+
+		/// <summary>Updates a filter in one batch while retaining selections that are still available.</summary>
+		private static void UpdateFilterItems(CheckedComboBoxEdit editor, IEnumerable<string> values)
+		{
+			CheckedListBoxItemCollection items = editor.Properties.Items;
+			var selected = new HashSet<string>(items.GetCheckedValues().Cast<string>());
+			items.BeginUpdate();
+			try
+			{
+				items.Clear();
+				editor.SetEditValue(string.Empty);
+				items.AddRange(values.Select(value => new CheckedListBoxItem(value, value,
+					selected.Contains(value) ? CheckState.Checked : CheckState.Unchecked)).ToArray());
+			}
+			finally { items.EndUpdate(); }
+			editor.RefreshEditValue();
 		}
 
 		/// <summary>Lets the checkbox commit its state and finish its click before rebuilding the gallery.</summary>
@@ -286,8 +309,9 @@ namespace Nexus.Client.Wabbajack.UI
 			if (selectedIndex >= 0) _tiles.FocusedRowHandle = selectedIndex;
 			ShowSelectedList();
 			if (!_busy && _preparation == null) _activity.ShowActivity(L("GalleryReady", "Gallery ready"), CatalogueStatus(rows.Count), false, _catalogue.FailedRepositories > 0);
-			await Task.WhenAll(rows.Where(row => IsWebLink(row.List.Links.Image)).Select(async row =>
+			await Task.WhenAll(rows.Select(async (row, rowIndex) =>
 			{
+				if (!IsWebLink(row.List.Links.Image)) return;
 				Task<Image> request;
 				if (!_images.TryGetValue(row.List.Links.Image, out request))
 				{
@@ -295,7 +319,8 @@ namespace Nexus.Client.Wabbajack.UI
 					_images.Add(row.List.Links.Image, request);
 				}
 				row.Image = await request;
-				if (!IsDisposed) _tiles.RefreshData();
+				if (!IsDisposed && ReferenceEquals(_grid.DataSource, rows))
+					_tiles.RefreshRow(_tiles.GetRowHandle(rowIndex));
 			}));
 		}
 
@@ -305,24 +330,27 @@ namespace Nexus.Client.Wabbajack.UI
 			try
 			{
 				byte[] bytes = await _client.ReadImageAsync(url, _lifetime.Token);
-				Image image;
-				using (MemoryStream source = new MemoryStream(bytes))
-				{
-					BitmapDecoder decoder = BitmapDecoder.Create(source, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-					PngBitmapEncoder encoder = new PngBitmapEncoder();
-					encoder.Frames.Add(decoder.Frames[0]);
-					using (MemoryStream png = new MemoryStream())
-					{
-						encoder.Save(png);
-						png.Position = 0;
-						using (Image decoded = Image.FromStream(png)) image = new Bitmap(decoded);
-					}
-				}
+				Image image = await Task.Run(() => DecodeImage(bytes), _lifetime.Token);
 				if (IsDisposed) { image.Dispose(); return null; }
 				return image;
 			}
 			catch (OperationCanceledException) { return null; }
 			catch (Exception error) { Trace.TraceWarning("Wabbajack artwork could not be loaded: {0}", error.Message); return null; }
+		}
+
+		/// <summary>Decodes a cover off the UI thread and returns a bitmap independent of the source stream.</summary>
+		private static Image DecodeImage(byte[] bytes)
+		{
+			using (MemoryStream source = new MemoryStream(bytes))
+			using (MemoryStream png = new MemoryStream())
+			{
+				BitmapDecoder decoder = BitmapDecoder.Create(source, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+				PngBitmapEncoder encoder = new PngBitmapEncoder();
+				encoder.Frames.Add(decoder.Frames[0]);
+				encoder.Save(png);
+				png.Position = 0;
+				using (Image decoded = Image.FromStream(png)) return new Bitmap(decoded);
+			}
 		}
 
 		/// <summary>Shows author metadata and enables only actions supplied by the selected list.</summary>
@@ -418,7 +446,7 @@ namespace Nexus.Client.Wabbajack.UI
 		}
 
 		/// <summary>Finishes an operation without changing installed game state.</summary>
-		private void EndOperation()
+		private void EndOperation(bool cancelled = false)
 		{
 			_operation?.Dispose();
 			_operation = null;
@@ -427,7 +455,9 @@ namespace Nexus.Client.Wabbajack.UI
 			_refresh.Enabled = _preparation == null;
 			_openFile.Enabled = _preparation == null;
 			_cancel.Enabled = false;
-			if (_operationFailed || _preparation == null)
+			if (cancelled)
+				_activity.ShowActivity(L("Cancelled", "Cancelled."), string.Empty, false);
+			else if (_operationFailed || _preparation == null)
 				_activity.ShowActivity(_operationFailed ? L("ActionRequired", "Action required") : L("GalleryReady", "Gallery ready"),
 					_operationFailed ? _activity.Detail : CatalogueStatus((_grid.DataSource as List<GalleryRow>)?.Count ?? 0), false, _operationFailed);
 			ShowSelectedList();

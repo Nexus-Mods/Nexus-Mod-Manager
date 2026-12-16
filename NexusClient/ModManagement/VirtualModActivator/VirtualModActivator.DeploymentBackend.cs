@@ -742,14 +742,23 @@ namespace Nexus.Client.ModManagement
 
 		private IVirtualModLink[] GetVirtualOwnerLinksForTarget(ModDeploymentTarget p_mdtTarget)
 		{
-			string deploymentPath = GetDeploymentPathForTarget(p_mdtTarget);
+			return GetVirtualOwnerLinksForDeploymentPath(GetDeploymentPathForTarget(p_mdtTarget));
+		}
+
+		/// <summary>Finds Virtual records whose adjusted destination is the requested physical file.</summary>
+		private IVirtualModLink[] GetVirtualOwnerLinksForDeploymentPath(string deploymentPath)
+		{
+			if (string.IsNullOrEmpty(deploymentPath))
+				return Array.Empty<IVirtualModLink>();
 			EnsureVirtualLinkIndex();
 
 			IVirtualModLink[] links;
 			lock (m_objVirtualLinkIndexLock)
 			{
 				VirtualLinkIndexBucket bucket = m_vliVirtualLinkIndex.FindByDeploymentPath(deploymentPath);
-				links = bucket == null ? new IVirtualModLink[0] : bucket.ToArray();
+				if (bucket == null)
+					return Array.Empty<IVirtualModLink>();
+				links = bucket.ToArray();
 			}
 
 			return links

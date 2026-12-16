@@ -2042,6 +2042,7 @@
     "Tasks.ModLinks.DisablingFile": "Disabling: {0}",
     "Tasks.ModLinks.DisablingOverall": "Disabling Mod Links: {0}",
     "Tasks.ModLinks.Failed": "LinkActivationTask failed: {0}",
+    "Tasks.ModLinks.MissingStagedFiles": "NMM could not find the VirtualInstall files for '{0}'. Uninstall and reinstall the mod to restore the missing files.",
     "Tasks.ModLinks.UpdatingPluginState": "Updating plugin state...",
     "Tasks.ModUpdates.GettingOnlineUpdates": "Updating mods info: getting online updates..",
     "Tasks.ModUpdates.RetrievingDownloadIds": "Updating mods info: retrieving download ids..",

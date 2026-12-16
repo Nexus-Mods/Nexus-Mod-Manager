@@ -1502,7 +1502,7 @@ namespace NexusClientTests
 		}
 
 		/// <summary>Releases the shared metadata connection so the temporary regression fixture can be removed.</summary>
-		private static void ReleaseInstallerRootMetadataDatabase(string cacheDirectory)
+		internal static void ReleaseInstallerRootMetadataDatabase(string cacheDirectory)
 		{
 			Type cacheType = typeof(FOMod).Assembly.GetType("Nexus.Client.Mods.Formats.FOMod.FOModArchiveMetadataCache", true);
 			object databaseLock = cacheType.GetField("DatabaseLock", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);

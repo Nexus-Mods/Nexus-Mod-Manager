@@ -62,6 +62,14 @@ namespace Nexus.Client.OnlineServices.Wabbajack
 	{
 		public List<string> AllMods { get; set; } = new List<string>();
 		public Dictionary<string, HashSet<string>> ModsPerList { get; set; } = new Dictionary<string, HashSet<string>>();
+
+		/// <summary>Looks up indexed mods using either form of the upstream list key.</summary>
+		internal HashSet<string> GetModsForList(WabbajackList list)
+		{
+			HashSet<string> mods;
+			return ModsPerList != null && (ModsPerList.TryGetValue(list.Id, out mods) ||
+				ModsPerList.TryGetValue(list.Links.MachineUrl, out mods)) ? mods : null;
+		}
 	}
 
 	/// <summary>One loaded gallery and its optional mod search index.</summary>
@@ -70,6 +78,14 @@ namespace Nexus.Client.OnlineServices.Wabbajack
 		public List<WabbajackList> Lists { get; } = new List<WabbajackList>();
 		public WabbajackSearchIndex SearchIndex { get; internal set; } = new WabbajackSearchIndex();
 		public int FailedRepositories { get; internal set; }
+
+		/// <summary>Gets the mod filter values that can match lists for the selected game.</summary>
+		internal IEnumerable<string> GetModsForGame(string game)
+		{
+			return Lists.Where(list => string.Equals(list.Game, game, StringComparison.OrdinalIgnoreCase))
+				.Select(SearchIndex.GetModsForList).Where(mods => mods != null).SelectMany(mods => mods)
+				.Where(mod => !string.IsNullOrWhiteSpace(mod)).Distinct();
+		}
 	}
 
 	/// <summary>The gallery's game, text, tag, mod and size choices.</summary>
@@ -94,9 +110,9 @@ namespace Nexus.Client.OnlineServices.Wabbajack
 				!list.Tags.Any(tag => string.Equals(tag, Search, StringComparison.OrdinalIgnoreCase))) return false;
 			long size = list.DownloadMetadata == null ? 0 : list.DownloadMetadata.TotalSize;
 			if (size < MinimumSize || size > MaximumSize || !Tags.All(tag => list.Tags.Contains(tag))) return false;
-			HashSet<string> mods;
-			bool known = index.ModsPerList.TryGetValue(list.Id, out mods) || index.ModsPerList.TryGetValue(list.Links.MachineUrl, out mods);
-			return Mods.Count == 0 || (ExcludeMods ? !known || !Mods.Any(mods.Contains) : known && Mods.All(mods.Contains));
+			if (Mods.Count == 0) return true;
+			HashSet<string> mods = index.GetModsForList(list);
+			return ExcludeMods ? mods == null || !Mods.Any(mods.Contains) : mods != null && Mods.All(mods.Contains);
 		}
 
 		/// <summary>Matches free text using the same case-insensitive title/description search as the upstream gallery.</summary>

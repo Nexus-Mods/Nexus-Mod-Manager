@@ -79,6 +79,22 @@ namespace NexusClientTests
 			Assert.That(filter.Matches(list, index), Is.False);
 		}
 
+		/// <summary>The mod filter offers only indexed mods that can match lists for the active game.</summary>
+		[Test]
+		public void GalleryModChoicesIgnoreOtherGamesAndUseBothListKeyFormats()
+		{
+			var catalogue = new WabbajackCatalogue();
+			catalogue.Lists.Add(new WabbajackList { Game = "falloutnewvegas", Repository = "author", Links = new WabbajackLinks { MachineUrl = "VNV" } });
+			catalogue.Lists.Add(new WabbajackList { Game = "falloutnewvegas", Repository = "other", Links = new WabbajackLinks { MachineUrl = "TTW" } });
+			catalogue.Lists.Add(new WabbajackList { Game = "skyrimspecialedition", Repository = "author", Links = new WabbajackLinks { MachineUrl = "Skyrim" } });
+			catalogue.SearchIndex.AllMods.AddRange(new[] { "NVTF", "YUP", "JIP", "SKSE" });
+			catalogue.SearchIndex.ModsPerList.Add("author/VNV", new HashSet<string> { "NVTF", "YUP" });
+			catalogue.SearchIndex.ModsPerList.Add("TTW", new HashSet<string> { "NVTF", "JIP" });
+			catalogue.SearchIndex.ModsPerList.Add("author/Skyrim", new HashSet<string> { "SKSE" });
+
+			Assert.That(catalogue.GetModsForGame("FalloutNewVegas"), Is.EquivalentTo(new[] { "NVTF", "YUP", "JIP" }));
+		}
+
 		/// <summary>Both manifest entry names preserve source types, exact IDs and unfamiliar directive fields for later conversion.</summary>
 		[TestCase("modlist")]
 		[TestCase("modlist.json")]

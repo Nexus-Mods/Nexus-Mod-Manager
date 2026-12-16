@@ -3,6 +3,7 @@
 	using System;
 	using System.Collections.Generic;
 	using System.IO;
+	using System.IO.Compression;
 	using System.Linq;
 	using System.Reflection;
 	using System.Runtime.InteropServices;
@@ -14,11 +15,13 @@
 	using Nexus.Client.CollectionManagement;
 	using Nexus.Client.CollectionManagement.Persistence;
 	using Nexus.Client.Games;
+	using Nexus.Client.Games.DataDriven;
 	using Nexus.Client.ModManagement;
 	using Nexus.Client.ModManagement.InstallationLog;
 	using Nexus.Client.ModManagement.Scripting;
 	using Nexus.Client.ModManagement.Scripting.Operations;
 	using Nexus.Client.Mods;
+	using Nexus.Client.Mods.Formats.FOMod;
 	using Nexus.Client.PluginManagement;
 	using Nexus.Client.Settings;
 	using Nexus.Client.Util.Collections;
@@ -273,7 +276,7 @@
 				fixture.Install(winner, relative, "winning mesh");
 				if (missingFallback) File.Delete(fixture.Staged(fallback, relative));
 
-				var task = new SynchronousLinkDisableTask(winner, fixture);
+				var task = new SynchronousLinkActivationTask(winner, fixture);
 				Assert.DoesNotThrow(() => task.Execute());
 
 				if (missingFallback)
@@ -449,6 +452,92 @@
 			}
 		}
 
+		/// <summary>A disabled mod reports missing staged files even after deactivation removed its Virtual link records.</summary>
+		[TestCase(false)]
+		[TestCase(true)]
+		public void LinkEnable_ReportsMissingStagedFiles(bool keepEmptyFolder)
+		{
+			using (var fixture = new RemovalFixture(ModInstallRoot.Data))
+			{
+				IMod mod = fixture.CreateMod("MissingStagedFiles");
+				const string mesh = "Architecture.nif";
+				fixture.Install(mod, mesh, "original payload");
+				new SynchronousLinkActivationTask(mod, fixture).Execute();
+				Assert.That(fixture.Activator.VirtualLinks, Is.Empty);
+				string stagedFile = fixture.Staged(mod, mesh);
+				string movedPath = Path.Combine(fixture.ModPath, "MovedStaging");
+				if (keepEmptyFolder)
+					File.Move(stagedFile, movedPath);
+				else
+					Directory.Move(Path.GetDirectoryName(stagedFile), movedPath);
+
+				var activation = new SynchronousLinkActivationTask(mod, fixture, disable: false);
+				activation.Execute();
+
+				Assert.That(activation.Status, Is.EqualTo(Nexus.Client.BackgroundTasks.TaskStatus.Error));
+				Assert.That(activation.MissingStagedFiles, Is.True);
+				Assert.That(activation.OverallMessage, Does.Contain(mod.ModName));
+				Assert.That(File.Exists(fixture.Deployed(mesh)), Is.False);
+				Assert.That(fixture.InstallLog.GetModKey(mod), Is.Not.Null);
+			}
+		}
+
+		/// <summary>Both ZIP layouts target the same loose file and honor the choice to keep the current owner.</summary>
+		[TestCase(false)]
+		[TestCase(true)]
+		public void ZipReplacers_DataPrefixAndBarePathShareDeploymentOwner(bool dataPrefixOnFirstMod)
+		{
+			// Use the real Gamebryo path rules with the fixture's isolated game and deployment storage.
+			var pathRules = (DataDrivenGamebryoGameMode)FormatterServices.GetUninitializedObject(typeof(DataDrivenGamebryoGameMode));
+			using (var fixture = new RemovalFixture(ModInstallRoot.Data, adjustPath: pathRules.GetModFormatAdjustedPath))
+			{
+				const string asset = @"textures\architecture\fixture.dds";
+				string cache = Path.Combine(fixture.ModPath, "cache");
+				try
+				{
+					IMod first = fixture.CreateZipMod("FirstReplacer", cache, dataPrefixOnFirstMod ? @"data\" + asset : asset);
+					IMod second = fixture.CreateZipMod("SecondReplacer", cache, dataPrefixOnFirstMod ? asset : @"data\" + asset);
+					var context = new ModInstallContext(ModInstallMethod.Virtual, ModInstallRoot.Data);
+					string target = fixture.Deployed(asset);
+					Directory.CreateDirectory(Path.GetDirectoryName(target));
+					File.WriteAllText(target, "unmanaged texture");
+					fixture.InstallLog.AddActiveMod(first, context.InstallRoot, context.Method);
+					using (var scope = new TransactionScope())
+					{
+						var install = new BasicInstallTask(first, fixture.GameMode, fixture.LegacyInstaller(first), fixture.Plugins,
+							fixture.Activator, false, fixture.InstallLog.ActiveMods, null, context);
+						Assert.That(install.Execute(), Is.True);
+						scope.Complete();
+					}
+					Assert.That(File.ReadAllText(target), Is.EqualTo("identical texture"));
+					Assert.That(File.Exists(fixture.Deployed(Path.Combine("data", asset))), Is.False);
+
+					fixture.InstallLog.AddActiveMod(second, context.InstallRoot, context.Method);
+					string source = second.GetFileList().Single();
+					string staged = fixture.Staged(second, asset);
+					using (var scope = new TransactionScope())
+					{
+						Assert.That(fixture.LegacyInstaller(second).InstallFileFromMod(source, staged), Is.True);
+						string deployed = new ModLinkInstaller(fixture.Activator).AddFileLinkWithResolvedDecision(second,
+							source, staged, false, false, context.InstallRoot, new ModLinkInstallDecision(false));
+						Assert.That(deployed, Is.Empty, "Both archive layouts should respect the choice to keep the first file active.");
+						scope.Complete();
+					}
+					Assert.That(fixture.Activator.VirtualLinks.Single(link => link.Active).ModInfo.ModFileName,
+						Is.EqualTo(Path.GetFileName(first.Filename)));
+					SynchronousUninstaller removal = fixture.Uninstall(first);
+					Assert.That(removal.Succeeded, Is.True, removal.CompletionMessage);
+					Assert.That(File.ReadAllText(target), Is.EqualTo("identical texture"));
+					Assert.That(fixture.Activator.VirtualLinks.Single(link => link.Active).ModInfo.ModFileName,
+						Is.EqualTo(Path.GetFileName(second.Filename)));
+					SynchronousUninstaller finalRemoval = fixture.Uninstall(second);
+					Assert.That(finalRemoval.Succeeded, Is.True, finalRemoval.CompletionMessage);
+					Assert.That(File.ReadAllText(target), Is.EqualTo("unmanaged texture"));
+				}
+				finally { ModInstallationFomodRecipeAdapterTests.ReleaseInstallerRootMetadataDatabase(cache); }
+			}
+		}
+
 		/// <summary>Present but unreadable replacement content still reports failure and restores the removed winner.</summary>
 		[Test]
 		public void LinkDisable_LockedReplacementStillRollsBack()
@@ -461,7 +550,7 @@
 				fixture.Install(winner, "Locked.nif", "winning mesh");
 				using (var locked = new FileStream(fixture.Staged(fallback, "Locked.nif"), FileMode.Open, FileAccess.Read, FileShare.None))
 				{
-					var task = new SynchronousLinkDisableTask(winner, fixture);
+					var task = new SynchronousLinkActivationTask(winner, fixture);
 					Assert.DoesNotThrow(() => task.Execute());
 					Assert.That(task.Status, Is.EqualTo(Nexus.Client.BackgroundTasks.TaskStatus.Error));
 					Assert.That(File.ReadAllText(fixture.Deployed("Locked.nif")), Is.EqualTo("winning mesh"));
@@ -482,7 +571,7 @@
 				string deployed = fixture.Deployed(plugin);
 				using (File.Open(deployed, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
-					var task = new SynchronousLinkDisableTask(mod, fixture);
+					var task = new SynchronousLinkActivationTask(mod, fixture);
 					Assert.DoesNotThrow(() => task.Execute());
 					Assert.That(task.Status, Is.EqualTo(Nexus.Client.BackgroundTasks.TaskStatus.Error));
 					Assert.That(task.OverallMessage, Does.Contain(plugin));
@@ -492,7 +581,7 @@
 				}
 
 				Assert.That(File.ReadAllText(deployed), Is.EqualTo("plugin contents"));
-				var retry = new SynchronousLinkDisableTask(mod, fixture);
+				var retry = new SynchronousLinkActivationTask(mod, fixture);
 				retry.Execute();
 				Assert.That(retry.Status, Is.Not.EqualTo(Nexus.Client.BackgroundTasks.TaskStatus.Error));
 				Assert.That(File.Exists(deployed), Is.False);
@@ -1571,7 +1660,7 @@
 			/// <summary>
 			/// Creates an isolated native deployment environment for the requested install root.
 			/// </summary>
-			public RemovalFixture(ModInstallRoot root, bool realFiles = true, bool directOnly = false)
+			public RemovalFixture(ModInstallRoot root, bool realFiles = true, bool directOnly = false, Func<IModFormat, string, bool, string> adjustPath = null)
 			{
 				m_installRoot = root;
 				DataPath = Path.Combine(m_root, "Game", "Data");
@@ -1600,7 +1689,9 @@
 						case "get_PluginDirectory": return DataPath;
 						case "get_UsesPlugins": return true;
 						case "RealFileRequired": return realFiles;
-						case "GetModFormatAdjustedPath": return args[1];
+						case "GetModFormatAdjustedPath":
+							return adjustPath == null ? args[1] : adjustPath((IModFormat)args[0], (string)args[1],
+								Equals(args.Last(), true) || Equals(args.Last(), ModPathContext.VirtualStorage));
 						default: return null;
 					}
 				});
@@ -1617,7 +1708,8 @@
 						default: return null;
 					}
 				});
-				Environment = InterfaceStub<IEnvironmentInfo>.Create((method, args) => method.Name == "get_Settings" ? settings : null);
+				Environment = InterfaceStub<IEnvironmentInfo>.Create((method, args) => method.Name == "get_Settings" ? (object)settings :
+					method.Name == "get_TemporaryPath" ? m_root : null);
 				Plugins = InterfaceStub<IPluginManager>.Create((method, args) =>
 				{
 					if (method.Name == "IsActivatiblePluginFile" || method.Name == "IsPluginRegistered") return Path.GetExtension((string)args[0]) == ".esp";
@@ -1657,6 +1749,22 @@
 			public IMod CreateMod(string name)
 			{
 				var mod = new InstallLog.DummyMod(name, Path.Combine(ModPath, name + ".7z"));
+				m_mods.Add(mod);
+				return mod;
+			}
+			/// <summary>Opens a real unscripted ZIP with the standard FOMod format used by NMM.</summary>
+			public IMod CreateZipMod(string name, string cacheDirectory, string file)
+			{
+				string path = Path.Combine(ModPath, name + ".zip");
+				using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
+				using (StreamWriter output = new StreamWriter(archive.CreateEntry(file.Replace('\\', '/')).Open()))
+					output.Write("identical texture");
+				IModCacheManager cache = InterfaceStub<IModCacheManager>.Create((method, args) =>
+					method.Name == "get_ModCacheDirectory" ? cacheDirectory : method.Name == "get_EnvironmentInfo" ? (object)Environment : null);
+				IScriptTypeRegistry scripts = InterfaceStub<IScriptTypeRegistry>.Create((method, args) =>
+					method.Name == "get_Types" ? new List<IScriptType>() : null);
+				IMod mod = new FOMod(path, new FOModFormat(cache, scripts), new[] { "textures", "meshes" }, "Data",
+					new[] { ".esp" }, cache, scripts, true, false);
 				m_mods.Add(mod);
 				return mod;
 			}
@@ -1810,12 +1918,13 @@
 			public void Execute() { RunTasks(); }
 		}
 
-		/// <summary>Exercises the production disable task without starting a worker thread.</summary>
-		private sealed class SynchronousLinkDisableTask : LinkActivationTask
+		/// <summary>Exercises the production Virtual link task without starting a worker thread.</summary>
+		private sealed class SynchronousLinkActivationTask : LinkActivationTask
 		{
 			/// <summary>Binds the task to the fixture's real legacy Virtual deployment services.</summary>
-			public SynchronousLinkDisableTask(IMod mod, RemovalFixture fixture)
-				: base(fixture.Plugins, fixture.Activator, null, mod, true, null, ModInstallRoot.Data, fixture.Deployment) { }
+			public SynchronousLinkActivationTask(IMod mod, RemovalFixture fixture, bool disable = true)
+				: base(fixture.Plugins, fixture.Activator, new VirtualDeploymentService(fixture.Activator, fixture.Deployment),
+					mod, disable, null, ModInstallRoot.Data, fixture.Deployment) { }
 			/// <summary>Runs the production task body on the calling thread.</summary>
 			public void Execute() { DoWork(new object[0]); }
 		}
