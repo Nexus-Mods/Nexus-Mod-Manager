@@ -1,5 +1,14 @@
 # NMM Community Edition release notes
 
+## Version 0.93.18
+
+**Bug fixes**
+
+- Fixed mods failing to uninstall when a Virtual Install link was missing.
+- Added a prompt recommending a reinstall when a mod's VirtualInstall files are missing.
+- Wabbajack lists now load in the background.
+- Fixed inconsistent handling of `Data/`-prefixed ZIP paths during overwrites and backups.
+
 ## Version 0.93.17
 
 **Bug fixes**
