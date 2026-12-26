@@ -6032,6 +6032,7 @@
 			ProgressDialog.ShowDialog(this, e.Argument);
 			RefreshActivationState();
 			UninstalledAllMods?.Invoke(this, System.EventArgs.Empty);
+			ModManagerVM.ShowBulkUninstallFailure(this, e.Argument);
 		}
 
 		private void VM_AutomaticDownloading(object sender, EventArgs<IBackgroundTask> e)

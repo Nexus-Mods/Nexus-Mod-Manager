@@ -215,6 +215,42 @@
 			}
 		}
 
+		/// <summary>Removing two shared owners clears the plugin when its deployed link disagrees with the saved order.</summary>
+		[TestCase(false)]
+		[TestCase(true)]
+		public void NativeUninstall_SharedPluginWithStaleWinnerRestoresThenRemovesFallback(bool fallbackMarkedActive)
+		{
+			using (var fixture = new RemovalFixture(ModInstallRoot.Data, realFiles: false))
+			{
+				const string plugin = "SharedPatch.esp";
+				IMod deployedOwner = fixture.CreateMod("DeployedPatch");
+				IMod recordedWinner = fixture.CreateMod("RecordedWinner");
+				fixture.Install(deployedOwner, plugin, "deployed patch");
+				fixture.Install(recordedWinner, plugin, "replacement patch");
+
+				string deployedPath = fixture.Deployed(plugin);
+				string source = fixture.Staged(deployedOwner, plugin);
+				File.Delete(deployedPath);
+				var fileManager = new TxFileManager { TxEnabled = false };
+				if (!fileManager.CreateHardLink(deployedPath, source))
+					Assert.Ignore("The test filesystem does not support hard links.");
+				foreach (IVirtualModLink link in fixture.Activator.VirtualLinks)
+					link.Active = fallbackMarkedActive && link.ModInfo.ModFileName == Path.GetFileName(recordedWinner.Filename);
+
+				SynchronousUninstaller first = fixture.Uninstall(deployedOwner);
+				Assert.That(first.Succeeded, Is.True, first.CompletionMessage);
+				Assert.That(File.ReadAllText(deployedPath), Is.EqualTo("replacement patch"));
+				Assert.That(fixture.Activator.VirtualLinks.Single().Active, Is.True);
+				Assert.That(fixture.RemovedPlugins, Does.Not.Contain(deployedPath));
+
+				SynchronousUninstaller second = fixture.Uninstall(recordedWinner);
+				Assert.That(second.Succeeded, Is.True, second.CompletionMessage);
+				Assert.That(File.Exists(deployedPath), Is.False);
+				Assert.That(fixture.Activator.VirtualLinks, Is.Empty);
+				Assert.That(fixture.RemovedPlugins, Does.Contain(deployedPath));
+			}
+		}
+
 		/// <summary>An unverified mesh at an inactive link's path is preserved while uninstall removes the remaining files.</summary>
 		[TestCase(false)]
 		[TestCase(true)]

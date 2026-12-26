@@ -1248,7 +1248,7 @@
 			if (ViewModel.UsesPlugins)
 				_pluginManagerControl.RefreshAfterNativeChanges();
 
-			if (ViewModel.ProfileManager?.CurrentProfile != null)
+			if (ViewModel.ModManager.ActiveMods.Count == 0 && ViewModel.ProfileManager?.CurrentProfile != null)
 			{
 				ViewModel.ProfileManager.PurgeProfileXMLInstalledFile();
 			}

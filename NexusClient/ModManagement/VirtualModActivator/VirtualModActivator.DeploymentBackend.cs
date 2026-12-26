@@ -555,6 +555,25 @@ namespace Nexus.Client.ModManagement
 			return true;
 		}
 
+		/// <summary>Checks whether the deployed file can be attributed to this owner despite stale link state.</summary>
+		internal bool IsOnlyDeployedVirtualOwner(ModDeploymentTarget target, string ownerKey, TxFileManager fileManager)
+		{
+			string deploymentPath = GetDeploymentPathForTarget(target);
+			if (!fileManager.IsSameFile(deploymentPath, GetVirtualSourceForOwner(target, ownerKey)))
+				return false;
+
+			foreach (IVirtualModLink link in GetVirtualOwnerLinksForTarget(target))
+			{
+				string otherKey = GetVirtualOwnerKey(link);
+				if (StringComparer.OrdinalIgnoreCase.Equals(otherKey, ownerKey))
+					continue;
+
+				if (String.IsNullOrEmpty(otherKey) || fileManager.IsSameFile(deploymentPath, ResolveVirtualSourcePath(link, target)))
+					return false;
+			}
+			return true;
+		}
+
 		/// <inheritdoc />
 		public void DeploySpecificVirtualLink(ModDeploymentTarget p_mdtTarget, string p_strOwnerKey, TxFileManager p_tfmFileManager)
 		{

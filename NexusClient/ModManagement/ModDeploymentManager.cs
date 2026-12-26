@@ -804,11 +804,16 @@ namespace Nexus.Client.ModManagement
 
 			string deploymentPath = GetDeploymentPath(p_mdtTarget);
 			string legacyOverwritePath = FindExistingVirtualOverwritePath(p_mdtTarget, owners);
-			bool currentWinner = ownerIndex == owners.Count - 1;
+			VirtualModActivator activator = p_booPreserveUnverifiedFiles ? m_vmaVirtualModActivator as VirtualModActivator : null;
+			// An older owner can still be deployed when the recorded order and link state have drifted.
+			bool currentWinner = ownerIndex == owners.Count - 1 ||
+				(activator != null && activator.IsOnlyDeployedVirtualOwner(p_mdtTarget, p_strModKey, p_tfmFileManager) &&
+					m_ilgInstallLog.GetCurrentFileOwnerKey(deploymentPath) == null &&
+					m_ilgInstallLog.GetCurrentFileOwnerKey(p_mdtTarget.RelativePath) == null);
 			bool preserveFile = false;
 			if (currentWinner)
 			{
-				if (p_booPreserveUnverifiedFiles && m_vmaVirtualModActivator is VirtualModActivator activator)
+				if (activator != null)
 				{
 					bool detached = activator.TryDetachVirtualLinkWithoutFallback(p_mdtTarget, p_strModKey, p_tfmFileManager);
 					// The last owner must still restore any original backup. Legacy file ownership is handled by the legacy uninstaller.

@@ -34,6 +34,7 @@ namespace Nexus.Client.ModManagement
 		private bool m_booFilesOnly = false;
 		private ModManager m_mmgModManager = null;
 		bool m_booCancel = false;
+		internal string FailureSummary { get; private set; }
 
 		#region Constructors
 
@@ -98,10 +99,13 @@ namespace Nexus.Client.ModManagement
 		/// <returns>Always <c>null</c>.</returns>
 		protected override object DoWork(object[] args)
 		{
+			var mods = new List<IMod>();
+			foreach (IMod mod in m_rolModList)
+				mods.Add(mod);
 			OverallMessage = LanguageManager.Get("Tasks.Mods.UninstallingAllActive", "Uninstalling all the active mods...");
 			OverallProgress = 0;
 			OverallProgressStepSize = 1;
-			OverallProgressMaximum = m_rolModList.Count;
+			OverallProgressMaximum = mods.Count;
 			ShowItemProgress = true;
 			ItemProgressStepSize = 1;
 			ItemProgressMaximum = 4;
@@ -111,7 +115,7 @@ namespace Nexus.Client.ModManagement
 			string setupFormat = LanguageManager.GetFormat("Tasks.Mods.SettingUpUninstall", "Setting up uninstall: {0}");
 			string removingLogsFormat = LanguageManager.GetFormat("Tasks.Mods.RemovingXmlLogs", "Removing XML logs: {0}");
 
-			foreach (IMod modMod in m_rolModList)
+			foreach (IMod modMod in mods)
 			{
 				OverallMessage = String.Format(uninstallingFormat, modMod.ModName);
 				ItemProgress = 0;
@@ -139,8 +143,10 @@ namespace Nexus.Client.ModManagement
 				{
 					if (m_mmgModManager != null)
 						m_mmgModManager.RecordAmbiguousManualCollectionMutation(driftCapture, null);
-					Status = TaskStatus.Error;
 					ItemMessage = munUninstaller.CompletionMessage;
+					FailureSummary = LanguageManager.Format("Mods.UninstallAll.Stopped.Message",
+						"Uninstall stopped at {0}. Completed {1} of {2} selected mods.", modMod.ModName, OverallProgress, mods.Count);
+					Status = TaskStatus.Error;
 					System.Diagnostics.Trace.TraceError("Bulk uninstall stopped at '{0}' ({1}): {2}",
 						modMod.ModName, modMod.Filename, munUninstaller.CompletionMessage);
 					return false;

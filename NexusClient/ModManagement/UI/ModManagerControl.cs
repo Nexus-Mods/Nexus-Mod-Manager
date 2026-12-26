@@ -2036,19 +2036,15 @@ namespace Nexus.Client.ModManagement.UI
 			bool completed = e.Argument.Status == TaskStatus.Complete && e.Argument.ReturnValue == null;
 			if (completed)
 			{
-				ViewModel.PurgeXMLInstalledFile();
+				if (ViewModel.ActiveMods.Count == 0)
+					ViewModel.PurgeXMLInstalledFile();
 				UninstalledAllMods?.Invoke(this, new EventArgs());
 			}
 
-			if (!booSilent)
-			{
-				if (completed && Visible)
-					MessageBox.Show(this, LanguageManager.Get("Mods.UninstallAll.Complete.Message", "All active mods were uninstalled."),
-						LanguageManager.Get("Mods.UninstallAll.Complete.Title", "Mod uninstall complete"), MessageBoxButtons.OK, MessageBoxIcon.Information);
-				else if (e.Argument.Status == TaskStatus.Error)
-					MessageBox.Show(e.Argument.OverallMessage + Environment.NewLine + Environment.NewLine + e.Argument.ItemMessage,
-						LanguageManager.Get("Mods.UninstallAll.Failed.Title", "Mod uninstall failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-			}
+			if (!booSilent && completed && Visible)
+				MessageBox.Show(this, LanguageManager.Get("Mods.UninstallAll.Complete.Message", "All active mods were uninstalled."),
+					LanguageManager.Get("Mods.UninstallAll.Complete.Title", "Mod uninstall complete"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+			ModManagerVM.ShowBulkUninstallFailure(this, e.Argument);
 		}
 
 		/// <summary>

@@ -1105,6 +1105,17 @@ namespace Nexus.Client.ModManagement.UI
 			}
 		}
 
+		/// <summary>Shows the failed mod and how far bulk uninstall got before stopping.</summary>
+		internal static void ShowBulkUninstallFailure(Control owner, IBackgroundTask task)
+		{
+			if (!(task is DeactivateMultipleModsTask uninstall) || uninstall.Status != TaskStatus.Error)
+				return;
+
+			ExtendedMessageBox.Show(owner, uninstall.FailureSummary ?? uninstall.OverallMessage,
+				LanguageManager.Get("Mods.UninstallAll.Failed.Title", "Mod uninstall failed"), uninstall.ItemMessage,
+				540, 160, MessageBoxButtons.OK, MessageBoxIcon.Error);
+		}
+
 		/// <summary>
 		/// Perform initial setup steps for the profile switch,
 		/// installing and disabling mods when required.
