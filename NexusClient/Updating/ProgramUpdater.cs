@@ -9,10 +9,12 @@ namespace Nexus.Client.Updating
     using System.Text;
     using System.Text.RegularExpressions;
     using System.Threading;
+    using System.Threading.Tasks;
     using System.Windows.Forms;
 
     using Newtonsoft.Json.Linq;
 
+    using Nexus.Client.BackgroundTasks.UI;
     using Nexus.Client.ModRepositories;
     using Nexus.Client.Util;
 using Nexus.Client.Util.Localization;
@@ -25,6 +27,9 @@ using Nexus.Client.Util.Localization;
     {
         private readonly bool _isAutomaticCheck;
         private readonly UpdateManager _updateManager;
+
+        internal Form DialogOwner { get; set; }
+        internal Action ShowInstallationProgress { get; set; }
 
         private JArray _releases;
         
@@ -200,8 +205,6 @@ using Nexus.Client.Util.Localization;
                 return false;
             }
 
-            var dialogResult = DialogResult.No;
-
             if (newVersion > currentVersion)
             {
                 string releaseNotes;
@@ -224,17 +227,15 @@ using Nexus.Client.Util.Localization;
                     releaseNotes = LanguageManager.Get("Updater.NewVersion.ChangeLogUnavailable", "Unable to retrieve change log.");
                 }
 
-                DisplayDialog(() => dialogResult = ExtendedMessageBox.Show(null, promptMessage, LanguageManager.Get("Updater.NewVersion.Title", "New version available"), releaseNotes, 700, 450, ExtendedMessageBoxButtons.Backup, MessageBoxIcon.Question));
-
-                switch (dialogResult)
+                DialogResult dialogResult = ConfirmUpdate(promptMessage, releaseNotes);
+                if (CancelRequested || (dialogResult != DialogResult.No && dialogResult != DialogResult.Yes))
                 {
-                    case DialogResult.Cancel:
-                        Trace.Unindent();
-                        return CancelUpdate();
-                    case DialogResult.Yes:
-                        _updateManager.CreateBackup();
-                        break;
+                    Trace.Unindent();
+                    return CancelUpdate();
                 }
+
+                if (dialogResult == DialogResult.Yes)
+                    _updateManager.CreateBackup();
 
                 if (File.Exists(checkDownloadedInstaller))
                 {
@@ -264,7 +265,7 @@ using Nexus.Client.Util.Localization;
                         "You can download the update manually from:" + Environment.NewLine + "{0}",
                         Links.Instance.Releases);
 
-                    DisplayDialog(() => dialogResult = ExtendedMessageBox.Show(null, avMessage, LanguageManager.Get("Updater.Error.Title", "Unable to update"), MessageBoxButtons.OK, MessageBoxIcon.Information));
+                    DisplayDialog(owner => ExtendedMessageBox.Show(owner, avMessage, LanguageManager.Get("Updater.Error.Title", "Unable to update"), MessageBoxButtons.OK, MessageBoxIcon.Information));
 
                     Trace.Unindent();
                     return CancelUpdate();
@@ -300,7 +301,7 @@ using Nexus.Client.Util.Localization;
                             CommonData.ModManagerName,
                             Links.Instance.Releases);
 
-                        DisplayDialog(() => dialogResult = ExtendedMessageBox.Show(null, avMessage, LanguageManager.Get("Updater.Error.Title", "Unable to update"), MessageBoxButtons.OK, MessageBoxIcon.Information));
+                        DisplayDialog(owner => ExtendedMessageBox.Show(owner, avMessage, LanguageManager.Get("Updater.Error.Title", "Unable to update"), MessageBoxButtons.OK, MessageBoxIcon.Information));
                         
                         Trace.Unindent();
                         return CancelUpdate();
@@ -323,7 +324,7 @@ using Nexus.Client.Util.Localization;
                     CommonData.ModManagerName,
                     Links.Instance.Releases);
 
-                DisplayDialog(() => ExtendedMessageBox.Show(null, promptMessage, LanguageManager.Get("Updater.UpToDate.Title", "Up to date"), MessageBoxButtons.OK, MessageBoxIcon.Information));
+                DisplayDialog(owner => ExtendedMessageBox.Show(owner, promptMessage, LanguageManager.Get("Updater.UpToDate.Title", "Up to date"), MessageBoxButtons.OK, MessageBoxIcon.Information));
             }
 
             SetMessage(LanguageManager.Format("Updater.Progress.UpToDate", "{0} is already up to date.", CommonData.ModManagerName));
@@ -333,29 +334,72 @@ using Nexus.Client.Util.Localization;
             return true;
         }
 
-        private static void DisplayDialog(ThreadStart showMessage)
+        /// <summary>
+        /// Prompts for an update, letting the startup check wait independently of the main window.
+        /// </summary>
+        private DialogResult ConfirmUpdate(string message, string releaseNotes)
         {
+            string title = LanguageManager.Get("Updater.NewVersion.Title", "New version available");
+            if (!_isAutomaticCheck || DialogOwner == null)
+                return DisplayDialog(owner => ExtendedMessageBox.Show(owner, message, title, releaseNotes, 700, 450,
+                    ExtendedMessageBoxButtons.Backup, MessageBoxIcon.Question));
+
+            var selection = new TaskCompletionSource<DialogResult>();
+            DialogResult shown = DisplayDialog(owner =>
+            {
+                ExtendedMessageBox.ShowUpdatePrompt(DialogOwner, message, title, releaseNotes, result =>
+                {
+                    // Queue the progress window before the worker can display a download error.
+                    if ((result == DialogResult.No || result == DialogResult.Yes) && ShowInstallationProgress != null &&
+                        DialogOwner.IsHandleCreated && !DialogOwner.Disposing && !DialogOwner.IsDisposed)
+                        DialogOwner.BeginInvoke(ShowInstallationProgress);
+
+                    selection.TrySetResult(result);
+                });
+                return DialogResult.OK;
+            });
+            return shown == DialogResult.OK ? selection.Task.GetAwaiter().GetResult() : DialogResult.Cancel;
+        }
+
+        /// <summary>
+        /// Runs the dialog on the manager's UI thread using the visible progress window when available.
+        /// </summary>
+        private DialogResult DisplayDialog(Func<Form, DialogResult> showMessage)
+        {
+            DialogResult result = DialogResult.Cancel;
+            ThreadStart showWithoutOwner = () =>
+            {
+                try { result = showMessage(null); }
+                catch (Exception exception) { TraceUtil.TraceException(exception); }
+            };
+
             try
             {
-                // The extended message box contains an ActiveX control which must be run in an STA thread,
-                // we can't control what thread this gets called on, so create one if we need to.
+                if (DialogOwner != null)
+                    return (DialogResult)DialogOwner.Invoke(new Func<DialogResult>(() =>
+                    {
+                        if (DialogOwner.Disposing || DialogOwner.IsDisposed)
+                            return DialogResult.Cancel;
 
-                var apartmentState = ApartmentState.Unknown;
-                Thread.CurrentThread.TrySetApartmentState(apartmentState);
-                
-                if (apartmentState == ApartmentState.STA)
-                {
-                    showMessage();
-                }
+                        Form progress = DialogOwner.OwnedForms.LastOrDefault(form => form is ProgressDialog && form.Visible);
+                        return showMessage(progress ?? DialogOwner);
+                    }));
+
+                if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+                    showWithoutOwner();
                 else
                 {
-                    var messageThread = new Thread(showMessage);
+                    var messageThread = new Thread(showWithoutOwner);
                     messageThread.SetApartmentState(ApartmentState.STA);
                     messageThread.Start();
                     messageThread.Join();
                 }
             }
-            catch {}
+            catch (Exception exception)
+            {
+                TraceUtil.TraceException(exception);
+            }
+            return result;
         }
 
         /// <summary>

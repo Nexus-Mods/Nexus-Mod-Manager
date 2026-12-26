@@ -184,6 +184,37 @@ namespace Nexus.UI.Controls
 		}
 
 		/// <summary>
+		/// Shows the update offer without disabling its owner and reports the selection when it closes.
+		/// </summary>
+		public static void ShowUpdatePrompt(Form owner, string message, string caption, string details, Action<DialogResult> completed)
+		{
+			ExtendedMessageBox box = new ExtendedMessageBox();
+			try
+			{
+				box.MinimumSize = new Size(700, box.MinimumSize.Height);
+				box.LastDetailsHeight = 450;
+				box.StartPosition = FormStartPosition.CenterParent;
+				box.ShowInTaskbar = true;
+				box.m_booForceDetails = true;
+				box.Init(message, caption, details, ExtendedMessageBoxButtons.Update | ExtendedMessageBoxButtons.Backup |
+					ExtendedMessageBoxButtons.Cancel, MessageBoxIcon.Question, false);
+				EventHandler completeOnDispose = (sender, args) => completed(DialogResult.Cancel);
+				box.Disposed += completeOnDispose;
+				box.FormClosed += (sender, args) =>
+				{
+					box.Disposed -= completeOnDispose;
+					completed(args.CloseReason == CloseReason.UserClosing ? box.DialogResult : DialogResult.Cancel);
+				};
+				box.Show(owner);
+			}
+			catch
+			{
+				box.Dispose();
+				throw;
+			}
+		}
+
+		/// <summary>
 		/// Shows the message box.
 		/// </summary>
 		/// <param name="p_ctlParent">The parent of the message box.</param>
@@ -576,6 +607,8 @@ namespace Nexus.UI.Controls
 		private void Button_Click(object sender, EventArgs e)
 		{
 			DialogResult = (DialogResult)((SimpleButton)sender).Tag;
+			if (!Modal)
+				Close();
 		}
 
 		protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

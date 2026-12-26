@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Text;
+using System.Windows.Forms;
 using Nexus.Client.BackgroundTasks;
 using Nexus.Client.Games;
 using Nexus.Client.UI;
@@ -33,6 +34,9 @@ namespace Nexus.Client.Updating
 		/// </summary>
 		/// <value>The current game mode.</value>
 		protected IGameMode GameMode { get; private set; }
+
+		internal Form DialogOwner { get; set; }
+		internal Action ShowInstallationProgress { get; set; }
 
 		#endregion
 
@@ -86,7 +90,7 @@ namespace Nexus.Client.Updating
 		/// <param name="p_camConfirm">The delegate to call to confirm an action.</param>
 		public void Update(ConfirmActionMethod p_camConfirm)
 		{
-			Start(p_camConfirm);
+			Start(m_booIsAutoCheck && DialogOwner != null, new object[] { p_camConfirm });
 		}
 
 		/// <summary>
@@ -115,7 +119,11 @@ namespace Nexus.Client.Updating
 			ShowItemProgress = true;
 
 			m_lstUpdaters.Clear();
-			m_lstUpdaters.Add(new ProgramUpdater(UpdateManager, EnvironmentInfo, m_booIsAutoCheck));
+			m_lstUpdaters.Add(new ProgramUpdater(UpdateManager, EnvironmentInfo, m_booIsAutoCheck)
+			{
+				DialogOwner = DialogOwner,
+				ShowInstallationProgress = ShowInstallationProgress
+			});
 			//IEnumerable<IUpdater> enmUpdaters = GameMode.GetUpdaters();
 			//if (enmUpdaters != null)
 			//	m_lstUpdaters.AddRange(GameMode.GetUpdaters());

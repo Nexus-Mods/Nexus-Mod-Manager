@@ -200,6 +200,7 @@
 				Text = _viewModel.Title;
 
 				_viewModel.ConfirmUpdaterAction = ConfirmUpdaterAction;
+				_viewModel.UpdateDialogOwner = this;
 
 				ClearTransientPopupItems(popupHelp);
 				foreach (HelpInformation.HelpLink helpLink in _viewModel.HelpInfo.HelpLinks)
@@ -1825,7 +1826,8 @@
 				return;
 			}
 
-			ProgressDialog.ShowDialog(this, e.Argument);
+			if (!IsDisposed && !Disposing && ReferenceEquals(sender, ViewModel) && e.Argument.IsActive)
+				ProgressDialog.ShowDialog(this, e.Argument);
 		}
 
 		/// <summary>

@@ -55,9 +55,17 @@ namespace Nexus.Client.Updating
 		/// <returns>The background task that will run the updaters.</returns>
 		public IBackgroundTask Update(ConfirmActionMethod p_camConfirm, bool p_booIsAutoCheck)
 		{
-			UpdateTask utkUpdaters = new UpdateTask(this, GameMode, EnvironmentInfo, p_booIsAutoCheck);
+			UpdateTask utkUpdaters = CreateUpdateTask(p_booIsAutoCheck);
 			utkUpdaters.Update(p_camConfirm);
 			return utkUpdaters;
+		}
+
+		/// <summary>
+		/// Creates an update task so the caller can configure its dialog owner before starting it.
+		/// </summary>
+		internal UpdateTask CreateUpdateTask(bool isAutoCheck)
+		{
+			return new UpdateTask(this, GameMode, EnvironmentInfo, isAutoCheck);
 		}
 
 		public void CreateBackup()

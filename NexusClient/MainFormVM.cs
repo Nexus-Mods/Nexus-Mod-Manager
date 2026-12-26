@@ -146,6 +146,7 @@
 		private const string CHANGE_DEFAULT_GAME_MODE = "__changedefaultgamemode";
 		private const string RESCAN_INSTALLED_GAMES = "__rescaninstalledgames";
 		private bool m_booIsSwitching;
+		private UpdateTask _programUpdateTask;
 
 		#region Events
 
@@ -264,6 +265,8 @@
 		/// </summary>
 		/// <value>The update manager to use to perform updates.</value>
 		protected UpdateManager UpdateManager { get; private set; }
+
+		internal Form UpdateDialogOwner { get; set; }
 
 		/// <summary>
 		/// Gets the profile manager to use to switch mod profiles.
@@ -857,7 +860,20 @@
 		/// <param name="isAutoCheck">Whether the check is automatic or user requested.</param>
 		private void UpdateProgram(bool isAutoCheck)
 		{
-			Updating(this, new EventArgs<IBackgroundTask>(UpdateManager.Update(ConfirmUpdaterAction, isAutoCheck)));
+			if (_programUpdateTask?.IsActive == true)
+				return;
+
+			UpdateTask task = UpdateManager.CreateUpdateTask(isAutoCheck);
+			task.DialogOwner = UpdateDialogOwner;
+			// The modal progress window is only needed after the user accepts a startup update.
+			bool deferProgress = isAutoCheck && UpdateDialogOwner != null;
+			if (deferProgress)
+				task.ShowInstallationProgress = () => Updating(this, new EventArgs<IBackgroundTask>(task));
+
+			_programUpdateTask = task;
+			task.Update(ConfirmUpdaterAction);
+			if (!deferProgress)
+				Updating(this, new EventArgs<IBackgroundTask>(task));
 		}
 
 		/// <summary>
