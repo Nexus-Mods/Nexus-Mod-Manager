@@ -472,6 +472,15 @@ namespace Nexus.Client.ModManagement
 			return null;
 		}
 
+		/// <summary>Checks that normal Virtual owner lookup can resolve a reconstructed link to the uninstalling mod.</summary>
+		internal bool CanResolveRecoveryOwner(IMod mod, string ownerKey)
+		{
+			string fileName = Path.GetFileName(mod.Filename);
+			IVirtualModInfo info = FindVirtualModInfoByFileName(fileName);
+			IMod registeredMod = info == null ? ModManager.GetModByFilename(fileName) : FindManagedMod(info);
+			return registeredMod != null && StringComparer.OrdinalIgnoreCase.Equals(ModInstallLog.GetModKey(registeredMod), ownerKey);
+		}
+
 		/// <inheritdoc />
 		public void RegisterVirtualLink(ModDeploymentTarget p_mdtTarget, IMod p_modMod, string p_strLogicalPath,
 			string p_strStagedSource, ModInstallRoot p_mirInstallRoot, int p_intPriority)
@@ -740,7 +749,8 @@ namespace Nexus.Client.ModManagement
 			enlistment.MarkDirty();
 		}
 
-		private IVirtualModLink[] GetVirtualOwnerLinksForTarget(ModDeploymentTarget p_mdtTarget)
+		/// <summary>Gets every Virtual record at the target, including records with unresolved owner keys.</summary>
+		internal IVirtualModLink[] GetVirtualOwnerLinksForTarget(ModDeploymentTarget p_mdtTarget)
 		{
 			return GetVirtualOwnerLinksForDeploymentPath(GetDeploymentPathForTarget(p_mdtTarget));
 		}

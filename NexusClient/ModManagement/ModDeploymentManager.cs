@@ -459,6 +459,13 @@ namespace Nexus.Client.ModManagement
 		public IReadOnlyCollection<string> UninstallMixedMod(IMod p_modMod, TxFileManager p_tfmFileManager,
 			Action<ModDeploymentTarget, int, int> p_actProgress, Func<bool> p_fncCancellationRequested)
 		{
+			return UninstallMixedMod(p_modMod, p_tfmFileManager, p_actProgress, p_fncCancellationRequested, false);
+		}
+
+		/// <summary>Removes deployment targets and optionally recovers missing links during a full manual uninstall.</summary>
+		internal IReadOnlyCollection<string> UninstallMixedMod(IMod p_modMod, TxFileManager p_tfmFileManager,
+			Action<ModDeploymentTarget, int, int> p_actProgress, Func<bool> p_fncCancellationRequested, bool recoverMissingVirtualLinks)
+		{
 			RequireMutationArguments(p_modMod, null, p_tfmFileManager);
 			string modKey = RequireModKey(p_modMod);
 			ModInstallMethod installMethod = m_ilgInstallLog.GetModInstallMethod(p_modMod);
@@ -469,17 +476,20 @@ namespace Nexus.Client.ModManagement
 				Stopwatch stopwatch = Stopwatch.StartNew();
 				Trace.TraceInformation("Deployment removal '{0}': enumerating owned targets.", p_modMod.Filename);
 				var targets = new HashSet<ModDeploymentTarget>(m_ilgInstallLog.GetDeploymentTargetsForMod(modKey));
+				var virtualTargets = new HashSet<ModDeploymentTarget>();
 				if (installMethod == ModInstallMethod.Virtual)
-					targets.UnionWith(m_vmaVirtualModActivator.GetVirtualTargetsForMod(p_modMod));
-				Trace.TraceInformation("Deployment removal '{0}': found {1} targets at {2} ms; opening update batch.",
-					p_modMod.Filename, targets.Count, stopwatch.ElapsedMilliseconds);
+					virtualTargets.UnionWith(m_vmaVirtualModActivator.GetVirtualTargetsForMod(p_modMod));
 
 				var absentPaths = new List<string>();
 				int processedTargetCount = 0;
 				Stopwatch targetStopwatch = new Stopwatch();
 				using (installMethod == ModInstallMethod.Virtual ? new VirtualModDeploymentBatch(m_vmaVirtualModActivator, 0) : null)
 				{
-					Trace.TraceInformation("Deployment removal '{0}': update batch opened at {1} ms.", p_modMod.Filename, stopwatch.ElapsedMilliseconds);
+					if (recoverMissingVirtualLinks && allowUninstallRecovery && installMethod == ModInstallMethod.Virtual && virtualActivator != null)
+						RecoverMissingVirtualLinks(p_modMod, modKey, virtualActivator, virtualTargets, p_tfmFileManager, p_fncCancellationRequested);
+					targets.UnionWith(virtualTargets);
+					Trace.TraceInformation("Deployment removal '{0}': found {1} targets at {2} ms.",
+						p_modMod.Filename, targets.Count, stopwatch.ElapsedMilliseconds);
 					foreach (ModDeploymentTarget target in targets)
 					{
 						ThrowIfUninstallCancelled(p_fncCancellationRequested);
@@ -509,6 +519,63 @@ namespace Nexus.Client.ModManagement
 				}
 				Trace.TraceInformation("Deployment removal '{0}': finished in {1} ms.", p_modMod.Filename, stopwatch.ElapsedMilliseconds);
 				return absentPaths;
+			}
+		}
+
+		/// <summary>Recovers missing Virtual records only when a game file links to staging owned by this mod.</summary>
+		private void RecoverMissingVirtualLinks(IMod mod, string modKey, VirtualModActivator activator,
+			HashSet<ModDeploymentTarget> virtualTargets, TxFileManager fileManager, Func<bool> cancellationRequested)
+		{
+			if (!activator.CanResolveRecoveryOwner(mod, modKey))
+				return;
+
+			ModInstallRoot installRoot = m_ilgInstallLog.GetModInstallRoot(mod);
+			ILookup<string, ModDeploymentTarget> promotedByPath = null;
+			foreach (string source in m_ilgInstallLog.GetInstalledModFiles(mod))
+			{
+				ThrowIfUninstallCancelled(cancellationRequested);
+				if (!Path.IsPathRooted(source) || !activator.TryGetLogicalVirtualPathFromInstalledFile(source, out string logicalPath))
+					continue;
+
+				ModDeploymentTarget target;
+				try
+				{
+					target = ModDeploymentTargetResolver.Resolve(m_gmdGameMode, mod, logicalPath, installRoot);
+				}
+				catch (Exception error) when (error is ArgumentException || error is InvalidDataException)
+				{
+					// An older staging entry may no longer map to a valid game destination.
+					continue;
+				}
+				if (virtualTargets.Contains(target))
+					continue;
+
+				string deploymentPath = GetDeploymentPath(target);
+				if (String.Equals(Path.GetFullPath(source), deploymentPath, StringComparison.OrdinalIgnoreCase) ||
+					!fileManager.IsSameFile(deploymentPath, source))
+					continue;
+
+				if (!StringComparer.OrdinalIgnoreCase.Equals(m_ilgInstallLog.GetCurrentFileOwnerKey(source), modKey) ||
+					m_ilgInstallLog.GetCurrentFileOwnerKey(deploymentPath) != null ||
+					m_ilgInstallLog.GetCurrentFileOwnerKey(target.RelativePath) != null ||
+					activator.GetVirtualOwnerLinksForTarget(target).Length != 0 ||
+					fileManager.GetFileEntryKind(source, null) != FileEntryKind.RegularFile ||
+					!UninstalledModDirectoryCleanup.IsUnlinkedDirectory(Path.GetDirectoryName(source)) ||
+					!UninstalledModDirectoryCleanup.IsUnlinkedDirectory(Path.GetDirectoryName(deploymentPath)))
+					continue;
+
+				if (m_ilgInstallLog.IsDeploymentTargetPromoted(target) &&
+					!StringComparer.OrdinalIgnoreCase.Equals(GetCurrentOwnerKey(target), modKey))
+					continue;
+
+				if (promotedByPath == null)
+					promotedByPath = GetPromotedTargets().ToLookup(GetDeploymentPath, StringComparer.OrdinalIgnoreCase);
+				if (promotedByPath[deploymentPath].Any(promoted => !promoted.Equals(target)))
+					continue;
+
+				activator.RegisterVirtualLink(target, mod, logicalPath, source, installRoot, 0);
+				virtualTargets.Add(target);
+				Trace.TraceInformation("Recovered missing Virtual link for '{0}' at '{1}' during uninstall.", mod.Filename, deploymentPath);
 			}
 		}
 

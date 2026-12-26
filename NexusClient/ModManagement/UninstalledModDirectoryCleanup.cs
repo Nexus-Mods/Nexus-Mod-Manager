@@ -58,7 +58,7 @@ namespace Nexus.Client.ModManagement
 		}
 
 		/// <summary>Checks the complete ancestor chain so a junction cannot redirect cleanup outside the deployment root.</summary>
-		private static bool IsUnlinkedDirectory(string directory)
+		internal static bool IsUnlinkedDirectory(string directory)
 		{
 			for (string cursor = directory; cursor != null; cursor = Path.GetDirectoryName(cursor))
 			{

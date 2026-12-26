@@ -285,7 +285,9 @@ namespace Nexus.Client.ModManagement
 
 							if (installMethod == ModInstallMethod.Direct || booHasPromotedFiles || booUseTransactionalRemoval)
 							{
-								MixedModDeploymentRemovalTask removalTask = new MixedModDeploymentRemovalTask(Mod, DeploymentManager, tfmFileManager);
+								bool recoverMissingVirtualLinks = !DisableVirtualFilesOnly &&
+									(OperationIdentity == null || OperationIdentity.Origin == ModOperationOrigin.Manual);
+								MixedModDeploymentRemovalTask removalTask = new MixedModDeploymentRemovalTask(Mod, DeploymentManager, tfmFileManager, recoverMissingVirtualLinks);
 								OnTaskStarted(removalTask);
 								TraceUninstallPhase("removing deployed files", stopwatch);
 								deploymentRemovalSucceeded = removalTask.Execute();
@@ -484,6 +486,7 @@ namespace Nexus.Client.ModManagement
 		private readonly IMod m_modMod;
 		private readonly IModDeploymentManager m_mdmDeploymentManager;
 		private readonly TxFileManager m_tfmFileManager;
+		private readonly bool m_booRecoverMissingVirtualLinks;
 		private readonly string m_strDisablingFilesText;
 		private readonly string m_strDisablingFilesFormat;
 		private readonly string m_strDisablingFileFormat;
@@ -493,11 +496,12 @@ namespace Nexus.Client.ModManagement
 		/// <summary>
 		/// Initializes a mixed deployment removal task.
 		/// </summary>
-		public MixedModDeploymentRemovalTask(IMod p_modMod, IModDeploymentManager p_mdmDeploymentManager, TxFileManager p_tfmFileManager)
+		public MixedModDeploymentRemovalTask(IMod p_modMod, IModDeploymentManager p_mdmDeploymentManager, TxFileManager p_tfmFileManager, bool recoverMissingVirtualLinks)
 		{
 			m_modMod = p_modMod;
 			m_mdmDeploymentManager = p_mdmDeploymentManager;
 			m_tfmFileManager = p_tfmFileManager;
+			m_booRecoverMissingVirtualLinks = recoverMissingVirtualLinks;
 			m_strDisablingFilesText = LanguageManager.Get("Tasks.Mods.DisablingDeployedFiles", "Disabling deployed files...");
 			m_strDisablingFilesFormat = LanguageManager.GetFormat("Tasks.Mods.DisablingDeployedFilesForMod", "Disabling deployed files: {0}");
 			m_strDisablingFileFormat = LanguageManager.GetFormat("Tasks.ModLinks.DisablingFile", "Disabling: {0}");
@@ -527,7 +531,7 @@ namespace Nexus.Client.ModManagement
 				ModDeploymentManager deploymentManager = m_mdmDeploymentManager as ModDeploymentManager;
 				AbsentPaths = deploymentManager == null
 					? m_mdmDeploymentManager.UninstallMixedMod(m_modMod, m_tfmFileManager)
-					: deploymentManager.UninstallMixedMod(m_modMod, m_tfmFileManager, UpdateProgress, IsCancellationRequested);
+					: deploymentManager.UninstallMixedMod(m_modMod, m_tfmFileManager, UpdateProgress, IsCancellationRequested, m_booRecoverMissingVirtualLinks);
 
 				if (Status == TaskStatus.Cancelling)
 				{

@@ -381,6 +381,52 @@
 			}
 		}
 
+		/// <summary>Missing link records can be recovered from owned staging, while unlinked copies stay in place.</summary>
+		[TestCase(ModInstallRoot.Data, false, false)]
+		[TestCase(ModInstallRoot.Data, true, false)]
+		[TestCase(ModInstallRoot.GameRoot, false, true)]
+		public void NativeUninstall_RecoversOnlyVerifiedMissingVirtualLinks(ModInstallRoot root, bool promoted, bool hasOriginal)
+		{
+			using (var fixture = new RemovalFixture(root, realFiles: false))
+			{
+				IMod mod = fixture.CreateMod("MissingVirtualRecords");
+				string linkedFile = root == ModInstallRoot.Data ? "MissingLink.esp" : "Preloader.dll";
+				const string unlinkedFile = "Unlinked.esp";
+				const string payload = "mod payload";
+				string deploymentPath = fixture.Deployed(linkedFile);
+				if (hasOriginal)
+					File.WriteAllText(deploymentPath, "original payload");
+				fixture.Install(mod, linkedFile, payload);
+				var fileManager = new TxFileManager();
+				if (fileManager.GetFileEntryKind(deploymentPath, fixture.Staged(mod, linkedFile)) != FileEntryKind.HardLink)
+					Assert.Ignore("The test filesystem does not support hard links.");
+
+				fixture.Install(mod, unlinkedFile, payload);
+				File.Delete(fixture.Deployed(unlinkedFile));
+				File.WriteAllText(fixture.Deployed(unlinkedFile), payload);
+				ModDeploymentTarget target = ModDeploymentTargetResolver.Resolve(fixture.GameMode, mod, linkedFile, root);
+				if (promoted)
+					fixture.InstallLog.SetDeploymentOwners(target, new[] { fixture.InstallLog.GetModKey(mod) });
+				fixture.Activator.SetCurrentList(Array.Empty<IVirtualModLink>());
+
+				SynchronousUninstaller result = fixture.Uninstall(mod);
+
+				Assert.That(result.Succeeded, Is.True, result.CompletionMessage);
+				Assert.That(fixture.InstallLog.GetModKey(mod), Is.Null);
+				Assert.That(fixture.InstallLog.IsDeploymentTargetPromoted(target), Is.False);
+				Assert.That(fixture.Activator.VirtualLinks, Is.Empty);
+				Assert.That(File.ReadAllText(fixture.Deployed(unlinkedFile)), Is.EqualTo(payload));
+				Assert.That(fixture.RemovedPlugins, Does.Not.Contain(fixture.Deployed(unlinkedFile)));
+				if (hasOriginal)
+					Assert.That(File.ReadAllText(deploymentPath), Is.EqualTo("original payload"));
+				else
+				{
+					Assert.That(File.Exists(deploymentPath), Is.False);
+					Assert.That(fixture.RemovedPlugins, Does.Contain(deploymentPath));
+				}
+			}
+		}
+
 		/// <summary>Uninstall removes a stale Virtual reference only when it can keep or safely restore the Direct owner.</summary>
 		[TestCase(false, true)]
 		[TestCase(true, false)]

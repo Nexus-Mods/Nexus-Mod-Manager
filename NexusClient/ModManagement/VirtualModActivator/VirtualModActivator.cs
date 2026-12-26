@@ -2717,7 +2717,8 @@
 			return installedPaths.Count > 0 && virtualPaths.SetEquals(installedPaths);
 		}
 
-		private bool TryGetLogicalVirtualPathFromInstalledFile(string p_strInstalledFile, out string p_strLogicalPath)
+		/// <summary>Gets the logical destination portion of a recorded Virtual or NMMLink staging path.</summary>
+		internal bool TryGetLogicalVirtualPathFromInstalledFile(string p_strInstalledFile, out string p_strLogicalPath)
 		{
 			p_strLogicalPath = null;
 			string relativePath;
