@@ -1,5 +1,15 @@
 # NMM Community Edition release notes
 
+## Version 0.93.19
+
+**Bug fixes**
+
+- The startup update prompt now opens in front of NMM and is accessible from the Windows taskbar. You can keep using NMM while the prompt is open.
+- Fixed Virtual Install uninstalls leaving files in the game folder when link records were missing. NMM removes files it can verify are still linked to the mod's staged files.
+- Fixed shared plugins being left behind after their last mod was uninstalled when the deployed file disagreed with the saved ownership order.
+- Bulk uninstall now reports which mod stopped the operation, why it stopped, and how many selected mods were processed successfully.
+- Fixed bulk uninstall clearing scripted installer records for mods that were still installed.
+
 ## Version 0.93.18
 
 **Bug fixes**
