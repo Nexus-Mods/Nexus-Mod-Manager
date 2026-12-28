@@ -1489,6 +1489,17 @@
     <Compile Include="Games\DataDriven\Witcher3RemasteredReleasePolicy.cs" />
     <Compile Include="Games\DataDriven\DataDrivenWitcher3RemasteredGameLauncher.cs" />
     <Compile Include="Games\DataDriven\DataDrivenGameMode.cs" />
+    <Compile Include="Games\DataDriven\DataDrivenDarkSoulsRemasteredGameMode.cs" />
+    <Compile Include="Games\DataDriven\DarkSoulsRemasteredGameFiles.cs" />
+    <Compile Include="Games\DataDriven\DarkSoulsRemasteredRepack.cs" />
+    <Compile Include="Games\DataDriven\DarkSoulsRemasteredTool.cs" />
+    <Compile Include="Games\DataDriven\DarkSoulsRemasteredToolsDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="MainForm.DarkSoulsRemastered.cs">
+      <DependentUpon>MainForm.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Games\DataDriven\DataDrivenGameRootPackageRules.cs" />
     <Compile Include="Games\DataDriven\DataDrivenGameModeDescriptor.cs" />
     <Compile Include="Games\DataDriven\DataDrivenGameModeFactory.cs" />

@@ -334,6 +334,8 @@ namespace Nexus.Client.ModManagement
 							return;
 						}
 
+						if (GameMode is Nexus.Client.Games.DataDriven.DataDrivenDarkSoulsRemasteredGameMode)
+							Nexus.Client.Games.DataDriven.DataDrivenDarkSoulsRemasteredGameMode.RequireTextureInstall(Mod, InstallContext, InstallationRecipeInput != null);
 						ValidateInstallationRecipeExecutionInput();
 						// The archive is open read-only. Require exact source-to-target approval
 						// before script caches are touched, mod registration starts or native

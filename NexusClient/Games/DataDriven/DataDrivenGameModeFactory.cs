@@ -40,6 +40,7 @@ namespace Nexus.Client.Games.DataDriven
             if (string.Equals(definition.BehaviorProfile, "witcher3remastered", StringComparison.OrdinalIgnoreCase))
                 return new DataDrivenWitcher3RemasteredGameModeDescriptor(environmentInfo, definition);
             if (string.Equals(definition.BehaviorProfile, "managed-content", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(definition.BehaviorProfile, DataDrivenDarkSoulsRemasteredGameMode.Profile, StringComparison.Ordinal) ||
                 string.Equals(definition.BehaviorProfile, "generic", StringComparison.OrdinalIgnoreCase))
                 return new DataDrivenGameModeDescriptor(environmentInfo, definition);
             throw new InvalidOperationException("Unsupported data-driven behavior profile: " + definition.BehaviorProfile);
@@ -151,6 +152,10 @@ namespace Nexus.Client.Games.DataDriven
         {
             if (string.Equals(_definition.BehaviorProfile, "baldursgate3", StringComparison.OrdinalIgnoreCase))
                 return DataDrivenBaldursGate3GameModeDescriptor.ResolveManagedInstallationPath(_environmentInfo, _definition.ModeId);
+            if (_definition.BehaviorProfile == DataDrivenDarkSoulsRemasteredGameMode.Profile)
+                return DataDrivenPathResolver.ResolvePath(_definition.ModInstall.ManagedInstallationPath,
+                    new DataDrivenPathContext(_environmentInfo, p_strGameInstallPath, p_strGameInstallPath, _definition.ModeId, null),
+                    p_strGameInstallPath);
             return p_strGameInstallPath;
         }
 
@@ -197,6 +202,8 @@ namespace Nexus.Client.Games.DataDriven
                 }
                 if (string.Equals(_definition.BehaviorProfile, "managed-content", StringComparison.OrdinalIgnoreCase))
                     return new DataDrivenManagedContentGameMode(_environmentInfo, p_futFileUtility, _definition);
+                if (_definition.BehaviorProfile == DataDrivenDarkSoulsRemasteredGameMode.Profile)
+                    return new DataDrivenDarkSoulsRemasteredGameMode(_environmentInfo, p_futFileUtility, _definition);
                 if (string.Equals(_definition.BehaviorProfile, "generic", StringComparison.OrdinalIgnoreCase))
                     return new DataDrivenGameMode(_environmentInfo, p_futFileUtility, _definition);
                 throw new InvalidOperationException("Unsupported data-driven behavior profile: " + _definition.BehaviorProfile);

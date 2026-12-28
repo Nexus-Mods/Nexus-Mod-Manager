@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<categoryManager fileVersion="0.1.0.0">
+  <categoryList>
+    <category path="Audio" ID="6"><name>Audio</name></category>
+    <category path="Gameplay" ID="9"><name>Gameplay</name></category>
+    <category path="Miscellaneous" ID="2"><name>Miscellaneous</name></category>
+    <category path="Models and Textures" ID="4"><name>Models and Textures</name></category>
+    <category path="User Interface" ID="3"><name>User Interface</name></category>
+    <category path="Utilities" ID="8"><name>Utilities</name></category>
+    <category path="Visuals and Graphics" ID="5"><name>Visuals and Graphics</name></category>
+    <category path="Weapons, Armour, Clothing" ID="7"><name>Weapons, Armour, Clothing</name></category>
+  </categoryList>
+</categoryManager>

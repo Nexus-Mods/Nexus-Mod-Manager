@@ -40,6 +40,7 @@
 		private BarButtonItem spbFolders;
 		private BarButtonItem tsbSettings;
 		private BarButtonItem spbSupportedTools;
+		private BarButtonItem _darkSoulsRepack;
 		private BarEditItem toolStripTextBoxFind;
 		private RepositoryItemTextEdit repositoryFind;
 		private BarButtonItem tsbUpdate;
@@ -141,6 +142,7 @@
 			AddMainToolbarItem(_devExpressSkinComboBox);
 			AddMainToolbarItem(_devExpressDisplayButton);
 			AddMainToolbarItem(spbSupportedTools, true);
+			AddMainToolbarItem(_darkSoulsRepack);
 			AddMainToolbarItem(toolStripTextBoxFind);
 
 			AddMainToolbarItem(spbSupportNMM, true);
@@ -260,6 +262,12 @@
 			tsbSettings.ItemClick += (sender, args) => tsbSettings_Click(sender, EventArgs.Empty);
 
 			spbSupportedTools = CreateDropDownButton(L("MainForm.Toolbar.SupportedTools", "Supported Tools"), popupSupportedTools, true, BarItemPaintStyle.Standard);
+			_darkSoulsRepack = new BarButtonItem(barManagerMain, L("DarkSoulsRemastered.UI.Repack", "Repack textures…"))
+			{
+				Visibility = BarItemVisibility.Never,
+				PaintStyle = BarItemPaintStyle.Standard
+			};
+			_darkSoulsRepack.ItemClick += (sender, args) => ShowDarkSoulsTextureTools(true);
 
 			repositoryFind = new RepositoryItemTextEdit();
 			repositoryFind.KeyUp += tstFind_KeyUp;
@@ -324,6 +332,7 @@
 			NmmIconProvider.Bind(spbFolders, NmmIconAction.OpenFolder);
 			NmmIconProvider.Bind(tsbSettings, NmmIconAction.Settings);
 			NmmIconProvider.Bind(spbSupportedTools, NmmIconAction.SupportedTools);
+			NmmIconProvider.Bind(_darkSoulsRepack, NmmIconAction.Sync);
 			NmmIconProvider.Bind(tsbUpdate, NmmIconAction.UpdateApplication);
 
 			// Brand imagery remains native, but still follows Text/Icon toolbar presentation.

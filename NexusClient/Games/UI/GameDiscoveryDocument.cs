@@ -7,6 +7,7 @@
 	using System.Drawing.Drawing2D;
 	using System.Linq;
 	using System.Windows.Forms;
+	using DevExpress.LookAndFeel;
 	using DevExpress.XtraEditors;
 	using DevExpress.XtraEditors.Controls;
 	using DevExpress.XtraEditors.Repository;
@@ -29,6 +30,7 @@
 		private readonly SimpleButton _scan;
 		private readonly SimpleButton _stopScan;
 		private readonly SimpleButton _primaryAction;
+		private readonly LabelControl _storageNextStep;
 		private readonly SimpleButton _startupDefault;
 		private readonly SimpleButton _locate;
 		private readonly SimpleButton _resetSetup;
@@ -416,6 +418,12 @@
 			_primaryAction.Click += (sender, args) => InvokePrimaryAction();
 			var actionPanel = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Color.Transparent };
 			actionPanel.Controls.Add(_primaryAction);
+			_storageNextStep = Caption(L("GameDiscovery.StorageNextStep", "NEXT STEP"));
+			_storageNextStep.Dock = DockStyle.Top;
+			_storageNextStep.Height = 24;
+			_storageNextStep.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+			_storageNextStep.Visible = false;
+			actionPanel.Controls.Add(_storageNextStep);
 			_recoveryPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty, Padding = Padding.Empty, Visible = false };
 			_recoveryPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 			_recoveryPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -1315,11 +1323,18 @@
 			_moveToConfigure.Enabled = readyForAction && missing && !activeMissing && entry.Collection != GameDiscoveryCollection.ToConfigure;
 			_moveToSupported.Enabled = readyForAction && missing && !activeMissing && entry.Collection != GameDiscoveryCollection.Supported;
 			_primaryAction.Visible = !missing;
-			_detailLayout.RowStyles[8].Height = missing ? 160 : 58;
 			bool canManage = GameSessionEntryGate.CanManage(entry);
 			bool canConfigure = CanConfigure(entry);
 			bool canLocate = CanLocate(entry, _activeModeId);
 			bool hasCandidate = !String.IsNullOrWhiteSpace(_selectedInstallationRoot);
+			bool configureStorage = canConfigure && hasCandidate;
+			_storageNextStep.Visible = configureStorage;
+			_detailLayout.RowStyles[8].Height = missing ? 160 : 58 + (configureStorage ? _storageNextStep.Height : 0);
+			_primaryAction.Appearance.BackColor = configureStorage ? DXSkinColors.FillColors.Primary : Color.Empty;
+			_primaryAction.Appearance.Options.UseBackColor = configureStorage;
+			_primaryAction.ToolTip = configureStorage
+				? L("GameDiscovery.ConfigureStorageHint", "Choose where NMM stores this game's mods and installation data.")
+				: String.Empty;
 			bool showDefaultAction = entry != null && entry.Collection == GameDiscoveryCollection.Managed && !missing;
 			_startupTitle.Visible = showDefaultAction;
 			_startupValue.Visible = showDefaultAction;
@@ -1334,10 +1349,10 @@
 				(entry.IsStartupDefault || canManage);
 			_primaryAction.Text = entry == null ? L("GameDiscovery.SelectGameTitle", "Select a game") :
 				canManage ? String.Format(L("GameDiscovery.ManageSpecific", "Manage {0}"), entry.Name) :
-				canConfigure && hasCandidate ? L("GameDiscovery.Configure", "Configure game storage") :
+				configureStorage ? L("GameDiscovery.Configure", "Configure game storage") :
 				CanConfirmInstallation(entry, _selectedInstallationRoot, _activeModeId) ? L("GameDiscovery.ConfirmInstallation", "Confirm installation path") :
 				L("GameDiscovery.Locate", "Locate game...");
-			_primaryAction.Enabled = readyForAction && !missing && entry != null && (canManage || canConfigure && hasCandidate || canLocate);
+			_primaryAction.Enabled = readyForAction && !missing && entry != null && (canManage || configureStorage || canLocate);
 			_locate.Text = L("GameDiscovery.Locate", "Locate game...");
 			bool showLocate = missing || (canConfigure && hasCandidate);
 			bool showReset = entry != null && entry.Collection == GameDiscoveryCollection.Managed && !missing;

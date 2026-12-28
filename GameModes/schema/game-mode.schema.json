@@ -44,7 +44,8 @@
         "gamebryo",
         "baldursgate3",
         "witcher3remastered",
-        "managed-content"
+        "managed-content",
+        "darksoulsremastered"
       ],
       "description": "Selects the runtime behavior base. Plugin management is currently part of the gamebryo profile; baldursgate3 preserves BG3-specific split-root and manifest behavior."
     },

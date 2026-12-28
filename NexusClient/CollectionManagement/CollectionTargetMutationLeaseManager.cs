@@ -48,11 +48,23 @@ namespace Nexus.Client.CollectionManagement
 		/// </summary>
 		internal bool TryAcquireIdleSessionTransition(out CollectionTargetMutationLease lease)
 		{
+			return TryAcquireIdleReservation("nmm-session-transition", out lease);
+		}
+
+		/// <summary>Reserves the current process's native ownership while stock TPUP consumes a reviewed export.</summary>
+		internal bool TryAcquireTextureTool(out CollectionTargetMutationLease lease)
+		{
+			return TryAcquireIdleReservation("nmm-dsr-texture-tool", out lease);
+		}
+
+		/// <summary>Claims an idle process reservation without blocking the UI.</summary>
+		private bool TryAcquireIdleReservation(string operation, out CollectionTargetMutationLease lease)
+		{
 			lease = null;
 			if (!_processGate.Wait(0)) return false;
 			try
 			{
-				lease = CreateRootLease("nmm-session-transition", null);
+				lease = CreateRootLease(operation, null);
 				return true;
 			}
 			catch

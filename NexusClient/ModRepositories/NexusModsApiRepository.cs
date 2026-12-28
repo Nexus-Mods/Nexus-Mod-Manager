@@ -1860,6 +1860,19 @@
             }
 		}
 
+		/// <summary>Reads the category and exact file identity for the DSR tool and multi-file texture pack.</summary>
+		internal async System.Threading.Tasks.Task<NexusV1ModFile[]> GetDarkSoulsRemasteredFilesAsync(int modId, CancellationToken cancellationToken)
+		{
+			if (GameDomainName != "darksoulsremastered" || (modId != 9 && modId != 220))
+				throw new ArgumentException("Expected a supported Dark Souls Remastered download.", nameof(modId));
+			NexusV1Client client = _apiCallManager.V1;
+			if (client == null)
+				return new NexusV1ModFile[0];
+			var files = await client.GetModFilesAsync(GameDomainName, modId, cancellationToken,
+				NexusV1FileCategory.Main, NexusV1FileCategory.Update).ConfigureAwait(false);
+			return files?.Files ?? new NexusV1ModFile[0];
+		}
+
 		/// <inheritdoc cref="IModRepository"/>
 		public List<RepositoryDownloadLink> GetFilePartInfo(string modId, string fileId, string key = "", int expiry = -1)
 		{

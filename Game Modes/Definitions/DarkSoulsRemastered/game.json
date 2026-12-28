@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "modeId": "DarkSoulsRemastered",
+  "nexusDomain": "darksoulsremastered",
+  "name": "Dark Souls Remastered",
+  "behaviorProfile": "darksoulsremastered",
+  "gameExecutables": ["DarkSoulsRemastered.exe"],
+  "stopFolders": ["Texture Override", "chr", "event", "facegen", "font", "map", "menu", "obj", "other", "parts", "sfx"],
+  "supportedFormats": ["fomod"],
+  "discovery": {
+    "stores": [
+      {
+        "store": "Steam",
+        "id": "570940",
+        "installFolderName": "DARK SOULS REMASTERED",
+        "executableName": "DarkSoulsRemastered.exe"
+      }
+    ]
+  },
+  "launcher": {
+    "defaultExecutable": "DarkSoulsRemastered.exe",
+    "plainCommandName": "PlainLaunch",
+    "plainCommandText": "Launch Dark Souls Remastered",
+    "customCommandName": "CustomLaunch",
+    "customCommandText": "Launch Custom Dark Souls Remastered",
+    "defaultCommandText": "Launch Dark Souls Remastered",
+    "allowCustomCommand": true
+  },
+  "setup": {
+    "useGenericSetup": true
+  },
+  "settings": {
+    "useGenericSettings": true
+  },
+  "resources": {
+    "iconPath": "darksoulsremastered_logo.ico",
+    "categoriesPath": "Categories.xml"
+  },
+  "theme": {
+    "primaryColor": "#502D17"
+  },
+  "modInstall": {
+    "pathAdjustmentProfile": "none",
+    "supportsGameRootInstall": false,
+    "managedInstallationPath": "{LocalApplicationData}\\NMMCE\\{ModeId}\\Texture Inputs"
+  }
+}

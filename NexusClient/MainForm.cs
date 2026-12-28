@@ -1274,6 +1274,9 @@
 			IBackgroundTaskSet completedTask = (sender as ModActivationMonitorRow)?.Task ?? (sender as ModActivationMonitorListViewItem)?.Task;
 			if (ViewModel.UsesPlugins && completedTask != null && completedTask.IsCompleted)
 				_pluginManagerControl.RefreshAfterNativeChanges();
+			if (IsDarkSoulsRemastered && completedTask is ModInstallerBase dsrTask && completedTask.IsCompleted &&
+				dsrTask.OperationResult?.ReportedStatus == Nexus.Client.ModManagement.Operations.ModOperationReportedStatus.Succeeded)
+				MarkDarkSoulsTexturesPending();
 
 			if (sender != null)
 			{
@@ -1420,6 +1423,12 @@
 			BindToolCommands();
 			BindFolderCommands();
 			BindChangeModeCommands();
+			if (IsDarkSoulsRemastered)
+			{
+				ViewModel.ModManagerVM.ActivatingMod -= DarkSoulsVirtualActivationStarted;
+				ViewModel.ModManagerVM.ActivatingMod += DarkSoulsVirtualActivationStarted;
+				RefreshDarkSoulsTextureStatus();
+			}
 		}
 
 		#region Logout
@@ -2227,6 +2236,8 @@
 				return;
 			}
 			ViewModel.CommitProfileSwitch();
+			if (IsDarkSoulsRemastered)
+				MarkDarkSoulsTexturesPending();
 			ViewModel.ModManager.VirtualModActivator.RestoreIniEdits();
 
 			var strOptionalToolPath = ViewModel.GameMode.PostProfileSwitchTool(out var message);
@@ -2824,7 +2835,11 @@
 
 			foreach (Command launchCommand in ViewModel.GameLauncher.LaunchCommands)
 			{
-				BarButtonItem launchItem = CreateCommandBarButton(launchCommand, NmmIconAction.Launch);
+				Command command = IsDarkSoulsRemastered
+					? new Command(launchCommand.Id, launchCommand.Name, launchCommand.Description, launchCommand.Image,
+						() => LaunchDarkSoulsRemastered(launchCommand), launchCommand.CanExecute)
+					: launchCommand;
+				BarButtonItem launchItem = CreateCommandBarButton(command, NmmIconAction.Launch);
 				launchItem.ItemClick += LaunchMenuItem_ItemClick;
 				popupLaunch.AddItem(launchItem);
 
@@ -3031,7 +3046,17 @@
 		protected void BindSupportedToolsCommands()
 		{
 			ClearTransientPopupItems(popupSupportedTools);
-			if (ViewModel.SupportedToolsLauncher != null)
+			SetBarItemVisible(_darkSoulsRepack, IsDarkSoulsRemastered);
+			if (IsDarkSoulsRemastered)
+			{
+				string text = L("DarkSoulsRemastered.UI.ToolSetup", "TPUP setup…");
+				popupSupportedTools.AddItem(CreateCommandBarButton(new Command(text, text,
+					() => ShowDarkSoulsTextureTools(false)), NmmIconAction.SupportedTools));
+				text = L("DarkSoulsRemastered.UI.Repack", "Repack textures…");
+				popupSupportedTools.AddItem(CreateCommandBarButton(new Command(text, text,
+					() => ShowDarkSoulsTextureTools(true)), NmmIconAction.Sync));
+			}
+			else if (ViewModel.SupportedToolsLauncher != null)
 			{
 				foreach (Command launchCommand in ViewModel.SupportedToolsLauncher.LaunchCommands)
 				{

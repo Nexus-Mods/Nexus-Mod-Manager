@@ -68,7 +68,7 @@ Maps to old `GameLauncher` classes: default executable, command names, display t
 
 Maps to embedded resource usage from old game mode projects. Values must be file names beside the runtime `game.json`:
 
-- `iconPath`: game logo/icon.
+- `iconPath`: game logo/icon. A missing icon produces a validation warning and uses the default application icon.
 - `categoriesPath`: default categories XML.
 - `baseFilesPath`: base-game file list used by Gamebryo-style modes.
 

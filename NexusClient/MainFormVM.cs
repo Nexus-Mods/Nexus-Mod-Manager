@@ -596,7 +596,8 @@
 		/// Gets the Game root folder.
 		/// </summary>
 		/// <value>The path to the game folder.</value>
-		public string GamePath => GameMode.GameModeEnvironmentInfo.InstallationPath;
+		public string GamePath => GameMode is DataDrivenDarkSoulsRemasteredGameMode
+			? GameMode.GameModeEnvironmentInfo.ExecutablePath : GameMode.GameModeEnvironmentInfo.InstallationPath;
 
 		/// <summary>
 		/// Gets NMM's mods folder.

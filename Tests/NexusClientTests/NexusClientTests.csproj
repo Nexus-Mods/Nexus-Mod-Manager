@@ -354,6 +354,7 @@
     <Compile Include="GridModListSurfaceTests.cs" />
     <Compile Include="GameRootInstallModeTests.cs" />
     <Compile Include="GameRootPackageRulesTests.cs" />
+    <Compile Include="DarkSoulsRemasteredTextureTests.cs" />
     <Compile Include="CollectionInstallDestinationResolverTests.cs" />
     <Compile Include="BasicInstallPlanBuilderTests.cs" />
     <Compile Include="DataDrivenBaldursGate3GameModeTests.cs" />

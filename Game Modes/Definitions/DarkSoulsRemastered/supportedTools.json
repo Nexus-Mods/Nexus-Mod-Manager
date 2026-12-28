@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "supportedTools": [
+    {
+      "id": "DSR-TPUP",
+      "name": "DSR Texture Packer and Unpacker",
+      "executableName": "DSR-TPUP.exe",
+      "launchReview": {
+        "schemaVersion": 1,
+        "provider": "reviewed-external-tool-v1",
+        "revision": 1,
+        "compatibility": "manual-version-info-v1",
+        "outputPolicy": "external-unmanaged-v1"
+      }
+    }
+  ]
+}

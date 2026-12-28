@@ -17,7 +17,8 @@ namespace Nexus.Client.Games.DataDriven
             "gamebryo",
             "baldursgate3",
             "witcher3remastered",
-            "managed-content"
+            "managed-content",
+            DataDrivenDarkSoulsRemasteredGameMode.Profile
         };
 
         private static readonly HashSet<string> ValidPathAdjustmentProfiles = new HashSet<string>(StringComparer.Ordinal)
@@ -82,7 +83,9 @@ namespace Nexus.Client.Games.DataDriven
             ValidateUniqueStrings(definition, definition.CompatibilityNotes, "compatibilityNotes", issues, false);
 
             if (string.IsNullOrWhiteSpace(definition.BehaviorProfile) || !ValidBehaviorProfiles.Contains(definition.BehaviorProfile))
-                issues.Add(Error(definition, "behaviorProfile", "behaviorProfile must be 'generic', 'gamebryo', 'baldursgate3', 'witcher3remastered' or 'managed-content'."));
+                issues.Add(Error(definition, "behaviorProfile", "Unsupported data-driven behavior profile."));
+
+            ValidateDarkSoulsRemastered(definition, issues);
 
             ValidateExecutablePaths(definition, definition.GameExecutables, "gameExecutables", true, issues);
             ValidateRelativePaths(definition, definition.StopFolders, "stopFolders", issues);
@@ -158,12 +161,31 @@ namespace Nexus.Client.Games.DataDriven
 
 
 
+        /// <summary>Keeps TPUP's texture inputs and the discovered game executable in separate roots.</summary>
+        private void ValidateDarkSoulsRemastered(GameModeDefinition definition, IList<GameModeDefinitionIssue> issues)
+        {
+            bool profile = definition.BehaviorProfile == DataDrivenDarkSoulsRemasteredGameMode.Profile;
+            bool mode = String.Equals(definition.ModeId, DataDrivenDarkSoulsRemasteredGameMode.GameId, StringComparison.OrdinalIgnoreCase);
+            if (!profile && !mode)
+                return;
+            if (!profile || definition.ModeId != DataDrivenDarkSoulsRemasteredGameMode.GameId || definition.LegacyFallback)
+                issues.Add(Error(definition, "behaviorProfile", "Dark Souls Remastered requires its own mode and behavior profile."));
+            if (definition.NexusDomain != DarkSoulsRemasteredTool.Domain ||
+                definition.GameExecutables == null || !definition.GameExecutables.SequenceEqual(new[] { DataDrivenDarkSoulsRemasteredGameMode.ExecutableName }))
+                issues.Add(Error(definition, "gameExecutables", "Dark Souls Remastered requires its own catalog and executable."));
+            if (definition.ModInstall?.ManagedInstallationPath != DataDrivenDarkSoulsRemasteredGameMode.InputPath ||
+                definition.ModInstall?.SupportsGameRootInstall != false || definition.ModInstall.PathAdjustmentProfile != "none" ||
+                definition.StructuredEffects != null || definition.PackageFiles != null || definition.LoadOrder != null)
+                issues.Add(Error(definition, "modInstall", "Dark Souls Remastered requires the separate TPUP input root and ordinary file-only deployment."));
+        }
+
         private void ValidateProfile(GameModeDefinition definition, IList<GameModeDefinitionIssue> issues)
         {
             if (string.Equals(definition.BehaviorProfile, "managed-content", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(definition.BehaviorProfile, "generic", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(definition.BehaviorProfile, "baldursgate3", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(definition.BehaviorProfile, "witcher3remastered", StringComparison.OrdinalIgnoreCase))
+                string.Equals(definition.BehaviorProfile, "witcher3remastered", StringComparison.OrdinalIgnoreCase) ||
+                definition.BehaviorProfile == DataDrivenDarkSoulsRemasteredGameMode.Profile)
             {
                 if (definition.Plugin != null)
                     issues.Add(Error(definition, "plugin", "This data-driven behavior profile cannot declare plugin management settings."));
@@ -489,7 +511,22 @@ namespace Nexus.Client.Games.DataDriven
                     continue;
                 }
 
-                if (!File.Exists(Path.Combine(definition.DefinitionDirectory ?? string.Empty, resource.Value)))
+                if (File.Exists(Path.Combine(definition.DefinitionDirectory ?? string.Empty, resource.Value)))
+                    continue;
+
+                if (resource.Key == "resources.iconPath")
+                {
+                    // The descriptor can display the application icon if the packaged artwork is unavailable.
+                    issues.Add(new GameModeDefinitionIssue
+                    {
+                        FilePath = definition.DefinitionPath,
+                        GameModeId = definition.ModeId,
+                        PropertyPath = resource.Key,
+                        Severity = GameModeDefinitionIssueSeverity.Warning,
+                        Message = "Game icon file is missing. The application icon will be used: " + resource.Value
+                    });
+                }
+                else
                     issues.Add(Error(definition, resource.Key, "Referenced resource file is missing: " + resource.Value));
             }
         }
